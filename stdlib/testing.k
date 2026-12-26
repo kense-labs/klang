@@ -959,9 +959,55 @@ fn snapshot_record_update(id: const u8[:], actual: const u8[:]) -> bool {
     return append_file(out_path[..], rec[..]);
 }
 
+fn snapshot_append_json_str(out: u8[>..]&, s: const u8[:]) {
+    out.push('"');
+    for i in 0..s.len {
+        let c = s[i];
+        if c == '"' { out.append("\\\""); }
+        else if c == '\\' { out.append("\\\\"); }
+        else if c == '\n' { out.append("\\n"); }
+        else if c == '\r' { out.append("\\r"); }
+        else if c == '\t' { out.append("\\t"); }
+        else { out.push(c); }
+    }
+    out.push('"');
+}
+
+fn snapshot_emit_diff_json(kind: const u8[:], id: const u8[:], expected: const u8[:], actual: const u8[:]) {
+    var line: u8[>..] = "K_TEST_DIFF_JSON={\"kind\":";
+    snapshot_append_json_str(line, kind);
+    if id.len > 0 {
+        line.append(",\"id\":");
+        snapshot_append_json_str(line, id);
+    }
+    line.append(",\"expected\":");
+    snapshot_append_json_str(line, expected);
+    line.append(",\"actual\":");
+    snapshot_append_json_str(line, actual);
+    line.append("}\n");
+    write_stdout(line[..]);
+}
+
+fn check_eq_str(actual: const u8[:], expected: const u8[:]) -> bool {
+    if actual == expected { return true; }
+    snapshot_emit_diff_json("eq_str", "", expected, actual);
+    var a = fmt::Args { .. };
+    fmt::args_str(a, expected);
+    fmt::args_str(a, actual);
+    var msg: u8[>..] = [];
+    let _ = fmt::format("expect_eq_str mismatch:\n  expected: \"{}\"\n  actual:   \"{}\"\n", a, msg);
+    write_stdout(msg[..]);
+    return false;
+}
+
+fn expect_eq_str(actual: const u8[:], expected: const u8[:]) {
+    assert(check_eq_str(actual, expected));
+}
+
 fn check_snapshot(id: const u8[:], actual: const u8[:], expected: const u8[:]) -> bool {
     if actual == expected { return true; }
     if snapshot_record_update(id, actual) { return true; }
+    snapshot_emit_diff_json("snapshot", id, expected, actual);
     var a = fmt::Args { .. };
     fmt::args_str(a, id);
     fmt::args_str(a, expected);

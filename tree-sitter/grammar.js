@@ -834,6 +834,7 @@ module.exports = grammar({
       $.int_literal,
       $.float_literal,
       $.char_literal,
+      $.fstring_literal,
       $.string_literal,
       $.raw_string_literal,
       $.boolean_literal,
@@ -1069,6 +1070,7 @@ module.exports = grammar({
 
     match_arm: $ => seq(
       field('pattern', $._pattern),
+      optional(seq('if', field('guard', $._expression))),
       '=>',
       field('value', $._expression),
     ),
@@ -1107,7 +1109,7 @@ module.exports = grammar({
 
     range_pattern: $ => seq(
       field('start', $._pattern_bound),
-      '..',
+      choice('..=', '..'),
       field('end', $._pattern_bound),
     ),
 
@@ -1193,6 +1195,15 @@ module.exports = grammar({
       '\'',
       choice(/[^'\\\r\n]/, /\\[ntr0\\"']/, /\\x[0-9a-fA-F]{2}/),
       '\'',
+    )),
+
+    fstring_literal: _ => token(seq(
+      'f"',
+      repeat(choice(
+        /[^"\\\r\n]+/,
+        /\\./,
+      )),
+      '"',
     )),
 
     string_literal: $ => seq(

@@ -1196,10 +1196,16 @@ recursive fn ps_parse_pattern_item(p: ParseState&, src: const u8[:]) -> AstPatIt
     let lo = ps_parse_pattern_bound(p, src);
     if p.failed { return AstPatItem {}; }
     var hi: u32 = NO_ID;
+    var incl = false;
     if ps_is_next(p, src, TK_DOTDOT) {
+        if ps_kind(p) == TK_ASSIGN {
+            ps_role(p, TR_GLUE | TR_GLUE_LEFT);
+            ps_next(p, src);
+            incl = true;
+        }
         hi = ps_parse_pattern_bound(p, src);
     }
-    return AstPatItem { lo: lo, hi: hi, dot: false };
+    return AstPatItem { lo: lo, hi: hi, dot: false, incl: incl };
 }
 
 recursive fn ps_parse_arms(p: ParseState&, src: const u8[:]) -> u32, u32 {
@@ -1304,6 +1310,10 @@ recursive fn ps_parse_arms(p: ParseState&, src: const u8[:]) -> u32, u32 {
                 arm.items_len = ilen;
             }
             if p.failed { break; }
+            if ps_is_next(p, src, TK_IF) {
+                arm.guard_expr = ps_parse_expr(p, src);
+                if p.failed { break; }
+            }
             ps_expect(p, src, TK_FATARROW, "match arm");
             if p.failed { break; }
             arm.body = ps_parse_expr(p, src);
@@ -2575,6 +2585,164 @@ recursive fn ps_parse_const_if(p: ParseState&, src: const u8[:], initializers: b
     }));
 }
 
+var g_fstr_args: u32[>..<] = [];
+var g_fstr_lit:  u8[>..<]  = [];
+var g_fstr_err:  u8[>..<]  = [];
+
+recursive fn ps_parse_fstr(p: ParseState&, src: const u8[:], t: Tok, line: u32, col: u32) -> u32 {
+    let raw = src[(t.off as i64)..((t.off + t.len) as i64)];
+    if raw.len < 3 || raw[0] != 'f' || raw[1] != '"' || raw[raw.len - 1] != '"' {
+        ps_fail(p, src, "malformed f-string literal");
+        return NO_ID;
+    }
+    let body = raw[2..(raw.len - 1)];
+    let fbase = g_fstr_args.len;
+    let lbase = g_fstr_lit.len;
+    defer {
+        if g_fstr_args.len > fbase { g_fstr_args.pop_n(g_fstr_args.len - fbase); }
+        if g_fstr_lit.len > lbase { g_fstr_lit.pop_n(g_fstr_lit.len - lbase); }
+    }
+    var i: i64 = 0;
+
+    while i < body.len && !p.failed {
+        let ch = body[i];
+        if ch == '\\' {
+            g_fstr_err.clear();
+            let ok_e, cv, np = lex_escaped_char(body, i, '"', g_fstr_err);
+            if !ok_e {
+                ps_fail(p, src, g_fstr_err[..]);
+                return NO_ID;
+            }
+            g_fstr_lit.push(cv as u8);
+            i = np;
+            continue;
+        }
+        if ch == '{' {
+            if i + 1 < body.len && body[i + 1] == '{' {
+                g_fstr_lit.push('{');
+                i += 2;
+                continue;
+            }
+            if g_fstr_lit.len > lbase {
+                g_fstr_args.push(ps_finish(p, ast_new_node(AstNode {
+                    kind: NK_STRLIT,
+                    line: line,
+                    col:  col,
+                    text: ast_text_add(g_fstr_lit[lbase..g_fstr_lit.len]),
+                })));
+                g_fstr_lit.pop_n(g_fstr_lit.len - lbase);
+            }
+            let es = i + 1;
+            var j = es;
+            var depth: i32 = 1;
+            var in_s = false;
+            var in_c = false;
+            while j < body.len && depth > 0 {
+                let c2 = body[j];
+                if in_s {
+                    if c2 == '\\' && j + 1 < body.len { j += 2; continue; }
+                    if c2 == '"' { in_s = false; }
+                    j += 1;
+                } else if in_c {
+                    if c2 == '\\' && j + 1 < body.len { j += 2; continue; }
+                    if c2 == '\'' { in_c = false; }
+                    j += 1;
+                } else {
+                    if c2 == '"' { in_s = true; }
+                    else if c2 == '\'' { in_c = true; }
+                    else if c2 == '{' { depth += 1; }
+                    else if c2 == '}' { depth -= 1; }
+                    if depth > 0 { j += 1; }
+                }
+            }
+            if depth != 0 {
+                ps_fail(p, src, "unclosed '{' in f-string literal");
+                return NO_ID;
+            }
+            let expr_src = body[es..j];
+            var all_ws = true;
+            for wi in 0..expr_src.len {
+                let wc = expr_src[wi];
+                if wc != ' ' && wc != '\t' && wc != '\r' && wc != '\n' { all_ws = false; break; }
+            }
+            if all_ws {
+                ps_fail(p, src, "empty interpolation '{}' in f-string literal");
+                return NO_ID;
+            }
+            let tok_mark = g_toks.len;
+            let err_mark = g_lex_errs.len;
+            let doc_mark = g_lex_docs.len;
+            lex_scan_into(expr_src, line);
+            var expr_nid: u32 = NO_ID;
+            if g_lex_errs.len > err_mark {
+                let le = g_lex_errs[err_mark];
+                let emsg = g_lex_strs[(le.msg_off as i64)..((le.msg_off + le.msg_len) as i64)];
+                ps_fail(p, src, emsg);
+            } else {
+                var sub = ParseState {
+                    pos:     tok_mark,
+                    fileidx: p.fileidx,
+                    depth:   p.depth + 1,
+                    curfn:   p.curfn,
+                    filens:  p.filens,
+                    curns:   p.curns,
+                };
+                expr_nid = ps_parse_expr(sub, expr_src);
+                if sub.failed {
+                    ps_fail(p, src, ast_str(sub.err_msg));
+                } else if ps_kind(sub) != TK_EOF {
+                    ps_fail(p, src, "unexpected trailing tokens inside f-string interpolation");
+                }
+            }
+            if g_toks.len > tok_mark { g_toks.pop_n(g_toks.len - tok_mark); }
+            if g_lex_errs.len > err_mark { g_lex_errs.pop_n(g_lex_errs.len - err_mark); }
+            if g_lex_docs.len > doc_mark { g_lex_docs.pop_n(g_lex_docs.len - doc_mark); }
+            if p.failed { return NO_ID; }
+            g_fstr_args.push(expr_nid);
+            i = j + 1;
+            continue;
+        }
+        if ch == '}' {
+            if i + 1 < body.len && body[i + 1] == '}' {
+                g_fstr_lit.push('}');
+                i += 2;
+                continue;
+            }
+            ps_fail(p, src, "unmatched '}' in f-string literal (escape literal braces as '}}')");
+            return NO_ID;
+        }
+        g_fstr_lit.push(ch);
+        i += 1;
+    }
+
+    if g_fstr_lit.len > lbase || g_fstr_args.len == fbase {
+        g_fstr_args.push(ps_finish(p, ast_new_node(AstNode {
+            kind: NK_STRLIT,
+            line: line,
+            col:  col,
+            text: ast_text_add(g_fstr_lit[lbase..g_fstr_lit.len]),
+        })));
+    }
+    let callee = ps_finish(p, ast_new_node(AstNode {
+        kind: NK_IDENT,
+        line: line,
+        col:  col,
+        text: ast_text_add("str"),
+    }));
+    let abase = g_tmp_nodes.len;
+    for fi in fbase..g_fstr_args.len { g_tmp_nodes.push(g_fstr_args[fi]); }
+    let aoff, alen = ast_commit_nodes(abase);
+    let cid = g_ast_calls.len as u32;
+    g_ast_calls.push(AstCallData { args_off: aoff, args_len: alen });
+    return ps_finish(p, ast_new_node(AstNode {
+        kind: NK_CALL,
+        line: line,
+        col:  col,
+        a:    callee,
+        b:    cid,
+    }));
+}
+
 recursive fn ps_parse_primary(p: ParseState&, src: const u8[:]) -> u32 {
     if p.failed { return NO_ID; }
     if !ps_check_lex_err(p, src) { return NO_ID; }
@@ -2611,6 +2779,10 @@ recursive fn ps_parse_primary(p: ParseState&, src: const u8[:]) -> u32 {
         }));
     }
     if k == TK_STRLIT {
+        if (t.flags & TF_FSTR) != 0 {
+            ps_next(p, src);
+            return ps_parse_fstr(p, src, t, line, col);
+        }
         let sval = ast_text_add(lex_tok_str_val(src, t));
         let nflags: u16 = if (t.flags & TF_MULTILINE) != 0 { NF_FLAG0 } else { 0 };
         ps_next(p, src);

@@ -251,12 +251,12 @@ fn lex_escaped_char(src: const u8[:], p_in: i64, quote: u8, err_out: u8[>..<]&) 
     return false, 0, p_in;
 }
 
-// Scans the entire source slice into `g_toks` in a single linear pass.
-fn lex_all(src: const u8[:]) {
-    lex_reset();
+// Scans `src` into `g_toks` without resetting existing lexer buffers (used by `lex_all`
+// and by `parser.k` when parsing interpolated `f"..."` expressions).
+fn lex_scan_into(src: const u8[:], init_line: i64) {
     let n = src.len;
     var p:        i64      = 0;
-    var line:     i64      = 1;
+    var line:     i64      = init_line;
     var line_off: i64      = 0;
     var curlies:  i32      = 0;
     var numbuf:   u8[>..<] = [];
@@ -395,6 +395,92 @@ fn lex_all(src: const u8[:]) {
                          start as u32, start as u32, curlies);
             let np, nl, nlo = lex_skip_broken(src, start, p, line, line_off);
             p = np; line = nl; line_off = nlo;
+            continue;
+        }
+
+        // Interpolated string literal: f"..." (contextual: only when `f` is immediately followed by `"`).
+        if c == 'f' && p < n && src[p] == '"' && !(p + 2 < n && src[p + 1] == '"' && src[p + 2] == '"') {
+            p += 1; // consume opening '"'
+            var f_depth: i32 = 0;
+            var f_in_str = false;
+            var f_in_chr = false;
+            var f_closed = false;
+            while p < n {
+                let ch = src[p];
+                if ch == '\n' || ch == 0 { break; }
+                if f_depth == 0 {
+                    if ch == '"' {
+                        p += 1;
+                        f_closed = true;
+                        break;
+                    }
+                    if ch == '\\' {
+                        p += 1;
+                        if p < n && src[p] != '\n' && src[p] != 0 { p += 1; }
+                        continue;
+                    }
+                    if ch == '{' {
+                        if p + 1 < n && src[p + 1] == '{' {
+                            p += 2;
+                            continue;
+                        }
+                        f_depth = 1;
+                        p += 1;
+                        continue;
+                    }
+                    if ch == '}' {
+                        if p + 1 < n && src[p + 1] == '}' {
+                            p += 2;
+                            continue;
+                        }
+                        p += 1;
+                        continue;
+                    }
+                    p += 1;
+                } else {
+                    if f_in_str {
+                        if ch == '\\' {
+                            p += 1;
+                            if p < n && src[p] != '\n' && src[p] != 0 { p += 1; }
+                            continue;
+                        }
+                        if ch == '"' { f_in_str = false; }
+                        p += 1;
+                    } else if f_in_chr {
+                        if ch == '\\' {
+                            p += 1;
+                            if p < n && src[p] != '\n' && src[p] != 0 { p += 1; }
+                            continue;
+                        }
+                        if ch == '\'' { f_in_chr = false; }
+                        p += 1;
+                    } else {
+                        if ch == '"' { f_in_str = true; }
+                        else if ch == '\'' { f_in_chr = true; }
+                        else if ch == '{' { f_depth += 1; }
+                        else if ch == '}' { f_depth -= 1; }
+                        p += 1;
+                    }
+                }
+            }
+            if !f_closed {
+                lex_push_err("unterminated f-string literal", tok_line as u32, tok_line_off as u32,
+                             start as u32, start as u32, curlies);
+                let sp, sl, slo = lex_skip_broken(src, start, p, line, line_off);
+                p = sp; line = sl; line_off = slo;
+                continue;
+            }
+            g_toks.push(Tok {
+                kind:     TK_STRLIT,
+                flags:    TF_FSTR,
+                off:      start as u32,
+                len:      (p - start) as u32,
+                line:     tok_line as u32,
+                line_off: tok_line_off as u32,
+                aux:      0,
+                doc_idx:  doc_idx,
+                curlies:  curlies,
+            });
             continue;
         }
 
@@ -1090,6 +1176,12 @@ fn lex_all(src: const u8[:]) {
         let sp, sl, slo = lex_skip_broken(src, start, p, line, line_off);
         p = sp; line = sl; line_off = slo;
     }
+}
+
+// Scans the entire source slice into `g_toks` in a single linear pass.
+fn lex_all(src: const u8[:]) {
+    lex_reset();
+    lex_scan_into(src, 1);
 }
 
 // Helper: returns decoded string literal bytes for token `t`.

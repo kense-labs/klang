@@ -162,6 +162,7 @@
 (int_literal) @number
 (float_literal) @number.float
 (char_literal) @character
+(fstring_literal) @string
 (string_literal) @string
 (raw_string_literal) @string
 (escape_sequence) @escape

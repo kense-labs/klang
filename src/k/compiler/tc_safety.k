@@ -7451,5 +7451,17 @@ fn tc_adapt_val(nid: u32, v: TcVal, dst_id: u32, append_literal: bool = false, c
         }
     }
     tc_error_node(nid, g_tc_msg[..]);
+    if vt_f.kind == TY_ENUM && vt_f.sub != NO_ID && vt_f.sub < g_ast_enums.len &&
+       g_ast_enums[vt_f.sub as i64].is_fails_res && !g_ast_enums[vt_f.sub as i64].fails_is_void &&
+       nid != NO_ID && nid < g_ast_nodes.len {
+        let ok_ty = g_ast_enums[vt_f.sub as i64].fails_ok_ty;
+        if ok_ty != NO_ID && ok_ty < g_ast_types.len && g_ast_types[ok_ty as i64].kind == dt_f.kind {
+            let en = g_ast_nodes[nid as i64];
+            if en.end_line > 0 {
+                ast_attach_last_diag_fix("Propagate error with '?'", en.fileidx, en.end_line, en.end_col,
+                                         en.end_line, en.end_col, "?");
+            }
+        }
+    }
     return v;
 }

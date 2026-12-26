@@ -1,6 +1,26 @@
 # Changelog
 
-## Unreleased (`v1.5` MoonBit-Inspired AI-Native Toolchain: `k api`, `k ide`, Inline Snapshots, Executable Doc Tests, `readonly` Encapsulation & Byte-Slice `match`)
+## Unreleased (`v1.6` Vibe-Native K: `k mcp`, `k fix`, AI Repair Hints, Structured Test Diffs, `f"..."`, `match` Guards/`..=`, `@derive(Default)`, `k new --ai` & GA Audit Handoff)
+
+- **Built-in Pure-K MCP Server (`k mcp`, `src/k/cli_mcp.k`, `src/k/cli_{main,help}.k`, `test/cli_mcp_e2e.py`)**:
+  - Added a zero-dependency pure-K stdio JSON-RPC 2.0 MCP server (`k mcp [--workspace dir] [--stdlib dir]`) exposing 9 structured AI tools (`k_api`, `k_check`, `k_fix`, `k_verify`, `k_ide`, `k_query`, `k_test`, `k_claims`, `k_format`) with an in-memory warm `lsp_workspace` cache for fast `k_ide` queries and automatic invalidation on `k_fix` / `k_format` edits (`mcp_tool_id_valid` and `mcp_clamp_timeout_ms` SMT-verified in `selfhost.k`).
+- **Auto-Heal Compiler CLI & Expanded Machine-Applicable Quick Fixes (`k fix`, `src/k/cli_fix.k`, `src/k/compiler/{tc_check,tc_safety}.k`, `test/cli_fix_e2e.py`)**:
+  - Added `k fix [file.k|dir] [--dry-run] [--json] [--max-passes N] [--stdlib dir]` applying non-overlapping compiler `"fixes"` in reverse byte order across cascading convergence passes (`fix_clamp_passes` and `fix_ranges_disjoint` SMT-verified in `selfhost.k`).
+  - Expanded machine-applicable quick fixes to cover immutable binding mutation (`let` → `var`, `immutable_binding`), unique bounded Levenshtein `<= 2` typo suggestions on identifiers and calls, missing stdlib `import <mod>;` insertion on qualified identifiers/calls, and forgotten `?` error propagation on fallible return/assignment/call-argument expressions (`tc_safety.k`), converging multi-pass chains (`?` → `fails { E }` → `needs { Fs }`) automatically.
+- **AI-Actionable Proof Repair Hints & Structured Test Diffs (`src/k/verify_smt.k`, `stdlib/testing.k`, `src/k/cli_test.k`)**:
+  - Added `"hint"` repair guidance on every non-passing obligation (`Counterexample`, `Weak-Spec`, `Vacuous`, `Unknown`) in `k verify --json`.
+  - Added `testing::check_eq_str` / `testing::expect_eq_str` emitting structured `K_TEST_DIFF_JSON=` markers parsed into `"diff": { "kind", "expected", "actual", ... }` inside `k test --json` (shared with inline snapshots).
+- **Additive Language Ergonomics (`src/k/compiler/{token,lexer,ast,parser,clone,dump,tc_check,derive_lower}.k`, `src/k/{verify_native,verify_smt}.k`, `tree-sitter/`, `test/stdlib/stdlib_wave40_v16_vibe_test.k`, `test/diff_backends.py`)**:
+  - Added `f"..."` string interpolation (`f"hello {name}, {a + b}"` with `{{`/`}}` escapes, desugared to `str(...)` while preserving verbatim layout for `k format`).
+  - Added `match` arm guard clauses (`pat if cond => expr`, including payload binders and byte-slice patterns) and inclusive range patterns (`lo..=hi`), fixing exclusive vs. inclusive range bounds across `verify_native.k`, `verify_smt.k`, and `--emit-bmc` (`builtin` + `z3` `--cross-check` 0 disagreements, all 5 backends passing in `diff_backends.py` #39).
+  - Added `@derive(Default)` (`pure fn <Struct>_default() -> <Struct>`, `dl_mask_valid` / `dl_has_flag` SMT-verified in `selfhost.k`) and updated Tree-sitter grammar, highlights, and corpus (49/49 passing).
+- **Vibe-Native Project Scaffolding & Doc-Test Overlay (`k new --ai` / `k init --ai`, `src/k/cli_project.k`, `src/k/cli_test.k`, `test/cli_new_ai_e2e.py`)**:
+  - Added `--ai` scaffolding generating `AGENTS.md`, `k.kcl` (capability budgets + `tasks`), `@derive(Eq, Default) readonly struct`, `nowrap pure fn` with `requires`/`ensures` and executable `/// ```k run` doc tests, plus inline snapshot & `prop_*` starter tests; extended `k test --doc` to overlay files containing `fn main()`.
+- **Enterprise GA Sign-Off Hardening (`bench/coverage_audit.py`, `scripts/ga_audit_bundle.py`, `test/soak/run_soak.py`, `verification/ga-v1.0/SOAK_168H_HANDOFF.md`)**:
+  - Restored **100.0% spec citation hygiene** (`75 / 75`, `0` broken citations across Waves 30, 31, 35, 37).
+  - Added `scripts/ga_audit_bundle.py` producing a SHA-256 checksummed 11-artifact GA-2b external security audit handoff bundle, and hardened `test/soak/run_soak.py` with direct file-backed stdout (`--stdout-file` / `--finalize-from-stdout`).
+
+## `v1.5` (MoonBit-Inspired AI-Native Toolchain: `k api`, `k ide`, Inline Snapshots, Executable Doc Tests, `readonly` Encapsulation & Byte-Slice `match`)
 
 - **P0 Contract Interface Summary & API Diff Gate (`k api`, `src/k/cli_api.k`, `src/k/cli_{main,help}.k`, `test/cli_api_ide_e2e.py`)**:
   - Added `k api [file.k|dir] [--write out.ki] [--check out.ki] [--only prefix] [--include-docs] [--json] [--stdlib dir] [--offline]` emitting deterministic, token-efficient `.ki` contract summaries of types, enums, `readonly` structs & `struct invariant`s, globals, and function signatures (`pure`/`checkfree`/`abortfree`/`total`/`nowrap`, `fails { ... }`, `needs { ... }`, `requires`/`ensures`/`decreases`), excluding stdlib noise and compiler-generated `__k_res_*` wrappers.

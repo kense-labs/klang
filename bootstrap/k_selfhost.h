@@ -253,6 +253,7 @@ struct AstPatItem_g {
     uint32_t hi_g;
     uint32_t variant_owner_g;
     uint8_t dot_g;
+    uint8_t incl_g;
 };
 
 typedef AstMark_g *r_AstMark_g K_ALIGN1;
@@ -1617,6 +1618,7 @@ struct AstMatchArm_g {
     uint32_t items_off_g;
     uint32_t items_len_g;
     AstSpan_g binder_g;
+    uint32_t guard_expr_g;
     uint32_t body_g;
     uint32_t expansion_g;
 };
@@ -1995,21 +1997,6 @@ struct ProgQueueItem_g {
     uint32_t imp_end_col_g;
 };
 
-typedef struct AstDiag_g AstDiag_g;
-struct AstDiag_g {
-    AstSpan_g msg_g;
-    int32_t fileidx_g;
-    uint32_t line_g;
-    uint32_t col_g;
-    uint32_t end_line_g;
-    uint32_t end_col_g;
-    uint8_t is_warn_g;
-    uint32_t rel_off_g;
-    uint32_t rel_len_g;
-    uint32_t fix_off_g;
-    uint32_t fix_len_g;
-};
-
 typedef struct ProgFile_g ProgFile_g;
 struct ProgFile_g {
     AstSpan_g path_g;
@@ -2159,6 +2146,21 @@ struct AstVarDeclData_g {
     uint32_t inits_len_g;
     uint32_t type_id_g;
     AstSpan_g doc_g;
+};
+
+typedef struct AstDiag_g AstDiag_g;
+struct AstDiag_g {
+    AstSpan_g msg_g;
+    int32_t fileidx_g;
+    uint32_t line_g;
+    uint32_t col_g;
+    uint32_t end_line_g;
+    uint32_t end_col_g;
+    uint8_t is_warn_g;
+    uint32_t rel_off_g;
+    uint32_t rel_len_g;
+    uint32_t fix_off_g;
+    uint32_t fix_len_g;
 };
 
 typedef struct AstGenericParam_g AstGenericParam_g;
@@ -2662,6 +2664,17 @@ struct TcToFloat_g {
     uint32_t flt_ty_g;
 };
 
+typedef struct AstDiagFix_g AstDiagFix_g;
+struct AstDiagFix_g {
+    AstSpan_g title_g;
+    AstSpan_g replacement_g;
+    int32_t fileidx_g;
+    uint32_t line_g;
+    uint32_t col_g;
+    uint32_t end_line_g;
+    uint32_t end_col_g;
+};
+
 typedef struct TcLaterEntry_g TcLaterEntry_g;
 struct TcLaterEntry_g {
     uint32_t node_g;
@@ -2789,17 +2802,6 @@ struct TcCondRebind_g {
     uint32_t vid_g;
 };
 
-typedef struct AstDiagFix_g AstDiagFix_g;
-struct AstDiagFix_g {
-    AstSpan_g title_g;
-    AstSpan_g replacement_g;
-    int32_t fileidx_g;
-    uint32_t line_g;
-    uint32_t col_g;
-    uint32_t end_line_g;
-    uint32_t end_col_g;
-};
-
 typedef struct { uint32_t e[48]; } a48_u32;
 
 typedef struct TcDeferMention_g TcDeferMention_g;
@@ -2807,6 +2809,8 @@ struct TcDeferMention_g {
     uint32_t defer_nid_g;
     uint32_t vid_g;
 };
+
+typedef struct { int64_t e[42]; } a42_i64;
 
 typedef struct TcMatchRange_g TcMatchRange_g;
 struct TcMatchRange_g {
@@ -4296,6 +4300,20 @@ struct PlWarn_g {
     int64_t eline_g;
     int64_t ecol_g;
     PlSpan_g msg_g;
+};
+
+typedef struct FixEditRec_g FixEditRec_g;
+struct FixEditRec_g {
+    int64_t start_off_g;
+    int64_t end_off_g;
+    int64_t line_g;
+    int64_t col_g;
+    int64_t path_o_g;
+    int64_t path_l_g;
+    int64_t title_o_g;
+    int64_t title_l_g;
+    int64_t repl_o_g;
+    int64_t repl_l_g;
 };
 
 typedef struct { int64_t e[64]; } a64_i64;

@@ -75,7 +75,7 @@ def render_landing(root, zh):
         <span class="k-title-prefix">{_t(zh, "内存安全的系统速度，编译至", "Zero-GC systems speed for")}</span>
         {_reel(zh)}
       </h1>
-      <p class="k-lead" id="k-cover-lead">{_t(zh, "100% 纯 K 自举、零 C++、无 GC 停顿的内存安全系统编程语言。内置零外部依赖纯 K 数学形式化证明器（k verify）与 AI 原生工具链（k api / k ide / k test --doc / 内联快照），自带 210 个纯 K 标准库模块。", "A 100% pure-K self-hosted, zero-C++, zero-GC memory-safe systems language with a built-in zero-dependency theorem prover (k verify), AI-native tooling (k api / k ide / k test --doc / inline snapshots), and 210 pure-K stdlib modules.")}</p>
+      <p class="k-lead" id="k-cover-lead">{_t(zh, "100% 纯 K 自举、零 C++、无 GC 停顿的内存安全系统编程语言。内置零外部依赖纯 K 数学形式化证明器（k verify）与 Vibe-Native AI 工具链（k mcp / k fix / k api / k ide / k new --ai / 内联快照），自带 210 个纯 K 标准库模块。", "A 100% pure-K self-hosted, zero-C++, zero-GC memory-safe systems language with a built-in zero-dependency theorem prover (k verify), Vibe-Native AI tooling (k mcp / k fix / k api / k ide / k new --ai / inline snapshots), and 210 pure-K stdlib modules.")}</p>
 
       <div class="k-cta-row">
         <a class="k-cover-btn k-cover-btn--primary" href="{start_href}">{_t(zh, "快速开始", "Get Started")} <span aria-hidden="true">→</span></a>
@@ -88,9 +88,9 @@ def render_landing(root, zh):
         <div class="k-cmd-tabs" role="tablist">
           <button type="button" class="k-cmd-tab" aria-selected="true" data-cmd-target="native" data-cmd="{html.escape(unix_cmd)}">macOS / Linux</button>
           <button type="button" class="k-cmd-tab" aria-selected="false" data-cmd-target="native" data-cmd="{html.escape(win_cmd)}">Windows</button>
-          <button type="button" class="k-cmd-tab" aria-selected="false" data-cmd-target="native" data-cmd="k verify --json app.k &amp;&amp; k api src/">k verify &amp; api</button>
+          <button type="button" class="k-cmd-tab" aria-selected="false" data-cmd-target="native" data-cmd="k mcp --workspace .">k mcp (AI)</button>
           <button type="button" class="k-cmd-tab" aria-selected="false" data-cmd-target="wasi" data-cmd="{html.escape(wasi_cmd)}">WASI .wasm</button>
-          <button type="button" class="k-cmd-tab" aria-selected="false" data-cmd-target="jit" data-cmd="k test -j auto --doc &amp;&amp; k ide outline src/main.k">k test &amp; ide</button>
+          <button type="button" class="k-cmd-tab" aria-selected="false" data-cmd-target="jit" data-cmd="k new app --ai &amp;&amp; k fix app/ &amp;&amp; k verify --json app/main.k">k new --ai &amp; fix</button>
         </div>
         <div class="k-cmd-bar">
           <span class="k-cmd-prompt" aria-hidden="true">$</span>
@@ -137,7 +137,7 @@ def render_landing(root, zh):
           </span>
           <h3><a href="{fv_href}">{_t(zh, "安全契约、能力与 AI 工具链", "Safety, capabilities & AI toolchain")} <span aria-hidden="true">→</span></a></h3>
         </div>
-        <p>{_t(zh, "checkfree / abortfree / total / nowrap、fails / errdefer、静态 needs / 跨线程密闭 provide、readonly 封装、字节切片 match、@derive 与无竞态 par for，配合 k api / k ide / k test -j --doc --update 与 LSP 快速修复。", "checkfree / abortfree / total / nowrap, fails / errdefer, static needs / thread-safe provide DI, readonly encapsulation, byte-slice match, @derive, and race-free par for — paired with k api / k ide / k test -j --doc --update and LSP quick fixes.")}</p>
+        <p>{_t(zh, "checkfree / abortfree / total / nowrap、fails / errdefer、静态 needs / 跨线程密闭 provide、f-string 插值、match 守卫与 ..=、readonly 封装、@derive(Default) 与无竞态 par for，配合内置 k mcp / k fix / k api / k ide / k new --ai / k test --doc。", "checkfree / abortfree / total / nowrap, fails / errdefer, static needs / thread-safe provide DI, f-string interpolation, match guards & ..=, readonly encapsulation, @derive(Default), and race-free par for — paired with built-in k mcp / k fix / k api / k ide / k new --ai / k test --doc.")}</p>
       </article>
       <article class="k-pillar-card">
         <div class="k-pillar-head">

@@ -659,7 +659,7 @@ fn test_tls_ocsp_stapling_and_p256_fallback() {
         assert(sc.join(1));
     }
 
-    // 4. Live loopback TLS 1.3 HelloRetryRequest (RFC 8446 §4.1.4 + §4.4.1)
+    // 4. Live loopback TLS 1.3 HelloRetryRequest (RFC 8446 Section 4.1.4 + Section 4.4.1)
     var x25519_sk: u8[32] = [0; 32];
     x25519_sk[31] = 9;
     var x25519_pk: u8[32] = [0; 32];

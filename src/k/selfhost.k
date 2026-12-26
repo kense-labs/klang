@@ -45,6 +45,8 @@ import .def_store;
 import .cli_query;
 import .cli_api;
 import .cli_ide;
+import .cli_fix;
+import .cli_mcp;
 import .verify_smt;
 import .compiler.token;
 import .compiler.lexer;

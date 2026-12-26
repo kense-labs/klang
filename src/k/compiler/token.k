@@ -123,6 +123,7 @@ const TK_ERROR: u8 = 105;
 const TF_IUNS:      u8 = 1; // TK_INTLIT > i64.max (unsigned u64 constant)
 const TF_MULTILINE: u8 = 2; // TK_STRLIT: multi-line """ string
 const TF_DECODED:   u8 = 4; // TK_STRLIT: decoded bytes live in g_lex_strs (aux -> LexStrMeta)
+const TF_FSTR:      u8 = 8; // TK_STRLIT: interpolated f"..." string literal (raw body scanned by parser)
 
 // Formatter token roles (matching src/parser.h TokenRole)
 const TR_ANGLE_OPEN:   u16 = 1;

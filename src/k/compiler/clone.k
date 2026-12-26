@@ -286,6 +286,7 @@ recursive fn comp_clone_arms(aoff: u32, alen: u32) -> u32, u32 {
     while i < alen {
         var arm = g_ast_arms[(aoff + i) as i64];
         arm.expansion = comp_clone_node(arm.expansion);
+        arm.guard_expr = comp_clone_node(arm.guard_expr);
         if arm.items_len > 0 {
             let pbase = g_tmp_patitems.len;
             var j: u32 = 0;

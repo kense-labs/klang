@@ -3711,6 +3711,53 @@ fn main() {
         verify_multi_backend(exe, v15_src, "1\n1", check_native=True)
         print("  [E2E PASS] v1.5 Track 5+6 (readonly struct + checkfree byte-slice match) verified across all 5 backends")
 
+    # 39. v1.6 Vibe-Native K: match guards & inclusive `..=` ranges + @derive(Default) (5 backends) + f"..." interpolation
+    with tempfile.TemporaryDirectory(prefix="klang_v16_nat_") as td_v16:
+        v16_nat = Path(td_v16) / "v16_match_guards_default.k"
+        v16_nat.write_text(
+            "@derive(Eq, Default)\n"
+            "struct Cfg { port: i64 = 8080, retries: i64 = 3 }\n"
+            "enum Res { Ok { v: i64 }, Err { c: i64 } }\n"
+            "checkfree fn kind_of(b: u8) -> i64 {\n"
+            "    return match b {\n"
+            "        '0'..='9' => 1,\n"
+            "        'a'..='z' => 2,\n"
+            "        c if c == '_' || c == '-' => 3,\n"
+            "        _ => 0,\n"
+            "    };\n"
+            "}\n"
+            "fn score(r: Res) -> i64 {\n"
+            "    return match r {\n"
+            "        Ok x if x.v > 10 => 10,\n"
+            "        Ok x if x.v >= 0 => x.v,\n"
+            "        Ok _ => 0,\n"
+            "        _ => -1,\n"
+            "    };\n"
+            "}\n"
+            "fn main() {\n"
+            "    let c = Cfg_default();\n"
+            "    let ok1 = c.port == 8080 && c.retries == 3 && Cfg_eq(c, Cfg { port: 8080, retries: 3 });\n"
+            "    let ok2 = kind_of('0') == 1 && kind_of('9') == 1 && kind_of('m') == 2 && kind_of('_') == 3 && kind_of('!') == 0;\n"
+            "    let ok3 = score(Res.Ok { v: 25 }) == 10 && score(Res.Ok { v: 7 }) == 7 && score(Res.Err { c: 1 }) == -1;\n"
+            "    print(if ok1 && ok2 && ok3 { 1 } else { 0 });\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        verify_multi_backend(exe, v16_nat, "1", check_native=True)
+
+        v16_fstr = Path(td_v16) / "v16_fstring.k"
+        v16_fstr.write_text(
+            "fn main() {\n"
+            "    let who: const u8[:] = \"K\";\n"
+            "    let x: i64 = 21;\n"
+            "    let s = f\"hi {who} {{v={x * 2}}}\";\n"
+            "    print(s);\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        verify_multi_backend(exe, v16_fstr, "hi K {v=42}", check_native=False)
+        print("  [E2E PASS] v1.6 (match guards/..= + @derive(Default) across 5 backends + f-string interpolation) verified")
+
     print("diff_backends.py: ALL E2E TESTS PASSED")
 
 

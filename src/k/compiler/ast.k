@@ -353,6 +353,7 @@ struct AstPatItem {
     hi:            u32  = NO_ID, // NodeId
     variant_owner: u32  = NO_ID, // TypeId
     dot:           bool = false,
+    incl:          bool = false, // true for inclusive `lo..=hi` range pattern
 }
 
 struct AstMatchArm {
@@ -364,6 +365,7 @@ struct AstMatchArm {
     items_off:    u32     = 0,
     items_len:    u32     = 0,
     binder:       AstSpan = AstSpan {},
+    guard_expr:   u32     = NO_ID, // NodeId (`pat if guard => body`)
     body:         u32     = NO_ID, // NodeId
     expansion:    u32     = NO_ID, // NodeId (ConstFor / ConstIf)
 }

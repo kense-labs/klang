@@ -38,12 +38,14 @@ k file.k [options] [-- program args...]
 |---|---|
 | `k add / remove / lock / install / tree / audit / vendor / verify / publish` | Manage `k.kcl` project manifests, lockfiles, vendored dependencies, and registries (`k help lock`, [packages.md](packages.md)). |
 | `k task [name]` | List or run declarative justfile-style project tasks defined in `k.kcl`. |
-| `k init [dir]` | Initialize a K project (`main.k` or `--lib`, starter test, `.gitignore`) in `dir` or the current directory ([§9](#project-scaffolding-init-new)). |
-| `k new <dir>` | Create a new K project in `<dir>` (`--lib` for a library, `--name` for the module name) ([§9](#project-scaffolding-init-new)). |
+| `k init [dir]` | Initialize a K project (`main.k` or `--lib`, `--ai` Vibe-Native template, starter test, `.gitignore`) in `dir` or the current directory ([§9](#project-scaffolding-init-new)). |
+| `k new <dir>` | Create a new K project in `<dir>` (`--lib` for a library, `--ai` for Vibe-Native scaffolding, `--name` for the module name) ([§9](#project-scaffolding-init-new)). |
 | `k run file.k` | Compile the program and run it in this process ([§2](#2-running-a-program)). `k file.k` is the same. |
 | `k build file.k` | Build an executable, or with `--shared` a shared library, using a C compiler on this machine ([§3](#3-building-an-executable)). |
 | `k build --target wasm32-wasip1 file.k` | Build a [WebAssembly command module](#webassembly-executables) using WASI SDK Clang. |
 | `k check file.k` | Parse and typecheck the program (emitting machine-applicable `"fixes"` under `--diagnostics json`), and write and run nothing ([§4](#4-checking-a-program)). |
+| `k fix [file.k\|dir]` | Automatically apply machine-applicable compiler quick fixes across cascading passes (`--dry-run`, `--json`, `--max-passes`) ([§9](#auto-fix-diagnostics-k-fix)). |
+| `k mcp [--workspace dir]` | Serve AI coding agents over stdio JSON-RPC 2.0 Model Context Protocol (9 tools + warm in-memory LSP workspace) ([§10](#mcp-server-k-mcp)). |
 | `k api [file.k\|dir]` | Emit deterministic, token-efficient `.ki` contract interface summaries (`--write`, `--check` drift gate, `--only`, `--include-docs`, `--json`) ([§9](#contract-interface-summary-k-api)). |
 | `k ide <subcmd> <target>` | Run stateless headless semantic navigation reusing the pure-K LSP analyzer (`outline`, `def`, `refs`, `hover`, `symbols`, `--json`) ([§10](#headless-cli-navigation-k-ide)). |
 | `k claims file.k` | Emit per-function compiler safety claims, BCE bounds proofs, and reachable FFI assumptions (`--only`, `--json`, `--fail-on-assumed-ffi`). |
@@ -584,16 +586,31 @@ to format on save.
 
 ```bash
 k new hello_app              # create a binary project in hello_app/
+k new vibe_app --ai          # create a Vibe-Native project (AGENTS.md, k.kcl, contracts, doc/prop tests)
 k new my-math --lib          # create a library module (my_math.k + my_math_test.k)
 k init                       # initialize in the current directory
-k init --name custom_mod --lib --force
+k init --name custom_mod --lib --ai --force
 ```
 
 `k new <dir>` creates a new directory (refusing to overwrite a non-empty
 directory unless `--force` is given) and `k init [dir]` initializes an existing
 or new directory. Both generate canonically formatted starter files (including
-a runnable `*_test.k` file and `.gitignore`). `--name <ident>` overrides the
-module/project identifier derived from the directory name.
+a runnable `*_test.k` file and `.gitignore`). Pass `--ai` to scaffold an
+AI-ready project with `AGENTS.md`, `k.kcl` (capability budgets + `tasks`),
+`@derive(Eq, Default) readonly struct`, a `nowrap pure fn` with `requires`/
+`ensures` and executable `/// ```k run` doc tests, plus inline snapshot and
+`prop_*` tests. `--name <ident>` overrides the module/project identifier
+derived from the directory name.
+
+### Auto-fix diagnostics (`k fix`)
+
+```bash
+k fix src/main.k                    # apply machine-applicable compiler quick fixes in place
+k fix src/ --dry-run --json         # preview non-overlapping edits without modifying files
+k fix src/ --max-passes 4 --json    # cap cascading convergence passes (default 4, range 1..8)
+```
+
+`k fix` runs `k check --diagnostics json` in a fixed-point loop and applies non-overlapping compiler `"fixes"` in reverse byte order—covering `let` → `var` (`immutable_binding`), unique Levenshtein `<= 2` identifier/call typos, missing stdlib `import` insertion, forgotten `?` propagation, missing `fails { E }` clauses, missing `needs { Cap }` clauses, and redundant `as T` casts—converging cascading chains (such as `?` → `fails { E }` → `needs { Fs }`) automatically.
 
 ### Running tests
 
@@ -698,6 +715,14 @@ k ide symbols Order src/                    # workspace symbol search (2nd arg o
 ```
 
 `k ide` reuses K's pure-K LSP analyzer in headless one-shot mode (no persistent JSON-RPC daemon) so scripts, CI tools, and AI agents can query exact compiler-resolved definitions, references, hovers, outlines, and workspace symbols from the shell in text or `--json` format.
+
+### MCP server (`k mcp`)
+
+```bash
+k mcp --workspace . [--stdlib dir]
+```
+
+`k mcp` runs a zero-dependency pure-K Model Context Protocol (MCP) JSON-RPC 2.0 server over stdin/stdout (supporting both newline-delimited JSON and `Content-Length` framing) exposing 9 tools for AI coding agents: `k_api`, `k_check`, `k_fix`, `k_verify`, `k_ide`, `k_query`, `k_test`, `k_claims`, and `k_format`. Semantic `k_ide` queries share a warm in-memory `lsp_workspace` cache that invalidates automatically after `k_fix` or `k_format` edits.
 
 ### Debug adapter (`k dap`)
 

@@ -1,4 +1,4 @@
-// Wave 37: Native SMT Verification for Multi-Error `fails`, Payload Errors, and Modular `?`
+// Wave 37: Native SMT Verification for Multi-Error `fails`, Payload Errors, and Modular `?` — spec §7.16
 import std;
 
 enum MathErr {

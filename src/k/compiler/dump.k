@@ -442,7 +442,7 @@ recursive fn dump_arms(out: u8[>..]&, aoff: u32, alen: u32, ind: i64) {
                 if pi.dot { out.push('.'); }
                 dump_node(out, pi.lo, ind);
                 if pi.hi != NO_ID {
-                    out.append("..");
+                    out.append(if pi.incl { "..=" } else { ".." });
                     dump_node(out, pi.hi, ind);
                 }
                 j += 1;
@@ -455,6 +455,10 @@ recursive fn dump_arms(out: u8[>..]&, aoff: u32, alen: u32, ind: i64) {
         if !arm.is_slice_pat && !arm.has_rest && arm.binder.len > 0 {
             out.append(if arm.byref { " &" } else { " " });
             out.append(ast_str(arm.binder));
+        }
+        if arm.guard_expr != NO_ID {
+            out.append(" if ");
+            dump_operand(out, arm.guard_expr, ind, false);
         }
         out.append(" => ");
         let bn = g_ast_nodes[arm.body as i64];

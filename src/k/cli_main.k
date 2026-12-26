@@ -35,10 +35,10 @@ import .compiler.lsp_server;
 const SH_CLI_RC_RUN_JIT: i64 = 256;
 
 const SH_CLI_VERBS_NUL: const u8[:] =
-    "add\0remove\0install\0lock\0tree\0audit\0vendor\0verify\0query\0api\0ide\0publish\0sbom\0symbolize\0task\0init\0new\0run\0build\0test\0check\0claims\0doc\0fetch\0cache\0format\0doctor\0toolchain\0update\0version\0lsp\0dap\0completion\0help\0";
+    "add\0remove\0install\0lock\0tree\0audit\0vendor\0verify\0query\0api\0ide\0fix\0mcp\0publish\0sbom\0symbolize\0task\0init\0new\0run\0build\0test\0check\0claims\0doc\0fetch\0cache\0format\0doctor\0toolchain\0update\0version\0lsp\0dap\0completion\0help\0";
 
 const SH_CLI_VERBS_NL: const u8[:] =
-    "add\nremove\ninstall\nlock\ntree\naudit\nvendor\nverify\nquery\napi\nide\npublish\nsbom\nsymbolize\ntask\ninit\nnew\nrun\nbuild\ntest\ncheck\nclaims\ndoc\nfetch\ncache\nformat\ndoctor\ntoolchain\nupdate\nversion\nlsp\ndap\ncompletion\nhelp\n";
+    "add\nremove\ninstall\nlock\ntree\naudit\nvendor\nverify\nquery\napi\nide\nfix\nmcp\npublish\nsbom\nsymbolize\ntask\ninit\nnew\nrun\nbuild\ntest\ncheck\nclaims\ndoc\nfetch\ncache\nformat\ndoctor\ntoolchain\nupdate\nversion\nlsp\ndap\ncompletion\nhelp\n";
 
 struct CliDiagRel {
     msg_o:   i64 = 0, msg_l: i64 = 0,
@@ -1914,6 +1914,8 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     if verb[..] == "doc" { return klang_sh_run_doc(rest_nul, if use_color { 1 } else { 0 }); }
     if verb[..] == "api" { return sh_run_api(exe[..], rest_nul); }
     if verb[..] == "ide" { return sh_run_ide(exe[..], rest_nul); }
+    if verb[..] == "fix" { return sh_run_fix(exe[..], rest_nul); }
+    if verb[..] == "mcp" { return sh_run_mcp(exe[..], rest_nul); }
     if verb[..] == "test" { return sh_run_test(exe[..], rest_nul); }
     if verb[..] == "doctor" { return cli_run_doctor(exe[..], rest_nul); }
     if verb[..] == "update" {

@@ -35,12 +35,14 @@ k file.k [options] [-- program args...]
 |---|---|
 | `k add / remove / lock / install / tree / audit / vendor / verify / publish` | 管理 `k.kcl` 项目清单、锁文件、本地 vendor 依赖与包发布（参见 `k help lock` 与 [packages.md](packages.md)）。 |
 | `k task [name]` | 列出或运行 `k.kcl` 中声明的 justfile 风格项目任务。 |
-| `k init [dir]` | 在 `dir` 或当前目录初始化 K 项目（`main.k` 或 `--lib`、入门测试与 `.gitignore`）（[§9](#project-scaffolding-init-new)）。 |
-| `k new <dir>` | 在 `<dir>` 创建新 K 项目（`--lib` 创建库模板，`--name` 指定模块名）（[§9](#project-scaffolding-init-new)）。 |
+| `k init [dir]` | 在 `dir` 或当前目录初始化 K 项目（`main.k` 或 `--lib`、`--ai` Vibe-Native 模板、入门测试与 `.gitignore`）（[§9](#project-scaffolding-init-new)）。 |
+| `k new <dir>` | 在 `<dir>` 创建新 K 项目（`--lib` 创建库模板，`--ai` 生成 Vibe-Native AI 脚手架，`--name` 指定模块名）（[§9](#project-scaffolding-init-new)）。 |
 | `k run file.k` | 编译程序并在当前进程中运行（[§2](#2-running-a-program)）。`k file.k` 与其等价。 |
 | `k build file.k` | 使用本机上的 C 编译器构建可执行文件，或配合 `--shared` 构建共享库（[§3](#3-building-an-executable)）。 |
 | `k build --target wasm32-wasip1 file.k` | 使用 WASI SDK Clang 构建 [WebAssembly 命令模块](#webassembly-executables)。 |
 | `k check file.k` | 对程序进行语法解析和类型检查（`--diagnostics json` 附带机器可应用 `"fixes"`），不写入任何文件也不运行（[§4](#4-checking-a-program)）。 |
+| `k fix [file.k\|dir]` | 自动应用编译器机器可应用快速修复并级联收敛（`--dry-run`、`--json`、`--max-passes`）（[§9](#auto-fix-diagnostics-k-fix)）。 |
+| `k mcp [--workspace dir]` | 通过 stdio JSON-RPC 2.0 为 AI 编程智能体提供原生 MCP 服务（9 大工具 + 内存热 LSP 缓存）（[§10](#mcp-server-k-mcp)）。 |
 | `k api [file.k\|dir]` | 输出确定性、高信噪比的 `.ki` 契约接口摘要（支持 `--write`、`--check` API 漂移门禁、`--only`、`--include-docs`、`--json`）（[§9](#contract-interface-summary-k-api)）。 |
 | `k ide <subcmd> <target>` | 复用纯 K LSP 分析器提供无状态无头语义导航（`outline`、`def`、`refs`、`hover`、`symbols`、`--json`）（[§10](#headless-cli-navigation-k-ide)）。 |
 | `k claims file.k` | 输出每个函数的编译器安全声明、静态能力需求（`capabilities`）、越界消除证明与可达 FFI 假设清单（支持 `--only`、`--json`、`--fail-on-assumed-ffi`）。 |
@@ -386,12 +388,24 @@ k format < in.k > out.k
 
 ```bash
 k new hello_app              # 在 hello_app/ 创建可执行程序项目
+k new vibe_app --ai          # 创建 Vibe-Native AI 脚手架（AGENTS.md、k.kcl、契约与测试）
 k new my-math --lib          # 创建库模块（my_math.k + my_math_test.k）
 k init                       # 在当前目录初始化项目
-k init --name custom_mod --lib --force
+k init --name custom_mod --lib --ai --force
 ```
 
-`k new <dir>` 创建新的项目目录（目录非空时默认拒绝覆盖，需显式传入 `--force`）；`k init [dir]` 可在当前目录或指定目录初始化。两者生成的初始源码均已符合 `k format` 规范，并自带可运行的 `*_test.k` 测试与 `.gitignore`。`--name <ident>` 可覆盖从目录名自动派生的 K 标识符。
+`k new <dir>` 创建新的项目目录（目录非空时默认拒绝覆盖，需显式传入 `--force`）；`k init [dir]` 可在当前目录或指定目录初始化。两者生成的初始源码均已符合 `k format` 规范，并自带可运行的 `*_test.k` 测试与 `.gitignore`。传入 `--ai` 可生成面向 AI 智能体的 Vibe-Native 脚手架（含 `AGENTS.md`、`k.kcl` 能力预算与任务、`@derive(Eq, Default) readonly struct`、`nowrap pure fn` 形式化契约、可执行 `/// ```k run` 文档测试、内联快照与属性测试）。`--name <ident>` 可覆盖从目录名自动派生的 K 标识符。
+
+<a id="auto-fix-diagnostics-k-fix"></a>
+### 自动修复诊断（`k fix`）
+
+```bash
+k fix src/main.k                    # 原地应用编译器机器可应用快速修复
+k fix src/ --dry-run --json         # 预览非重叠修复补丁，不修改文件
+k fix src/ --max-passes 4 --json    # 限制级联收敛轮数（默认 4，范围 1..8）
+```
+
+`k fix` 在不动点循环中调用编译器快速修复并按字节倒序原子应用非重叠补丁，覆盖 `let` → `var`（`immutable_binding`）、唯一拼写纠错（编辑距离 `<= 2`）、缺失标准库 `import` 自动插入、遗漏 `?` 错误传播、缺失 `fails { E }` / `needs { Cap }` 子句以及冗余 `as T` 转换，可多轮级联收敛（如 `?` → `fails { E }` → `needs { Fs }`）。
 
 <a id="running-tests"></a>
 ### 运行测试（`k test`）
@@ -469,6 +483,15 @@ k ide symbols Order src/                    # 搜索工作区符号（第 2 参�
 ```
 
 `k ide` 以无头单次模式直接复用纯 K LSP 分析引擎（无需常驻 JSON-RPC 守护进程），方便脚本、CI 工具与 AI 智能体在命令行中以纯文本或 `--json` 格式获取编译器精确解析的定义、引用、悬停信息、大纲与符号。
+
+<a id="mcp-server-k-mcp"></a>
+### MCP 服务器（`k mcp`）
+
+```bash
+k mcp --workspace . [--stdlib dir]
+```
+
+`k mcp` 启动零外部依赖的纯 K Model Context Protocol（MCP）stdio JSON-RPC 2.0 服务器（兼容换行分隔 JSON 与 `Content-Length` 帧格式），向 AI 编程智能体暴露 9 个结构化工具：`k_api`、`k_check`、`k_fix`、`k_verify`、`k_ide`、`k_query`、`k_test`、`k_claims` 与 `k_format`。`k_ide` 查询共享内存热 `lsp_workspace` 缓存，并在 `k_fix` 或 `k_format` 修改文件后自动失效刷新。
 
 <a id="debug-adapter"></a>
 ### 调试适配器（`k dap`）

@@ -388,3 +388,54 @@ fn load(x: i64) -> i64 fails { E1, E2 } needs { Console } {
               (identifier)
               (int_literal)))
           (identifier))))))
+
+========================
+Interpolated f-strings, match guards, and inclusive ranges
+========================
+
+fn v16_demo(b: u8, n: i64) -> i64 {
+    let s = f"val={n}";
+    return match b {
+        '0'..='9' => 1,
+        c if c == '_' => 2,
+        _ => 0,
+    };
+}
+
+---
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (primitive_type))
+      (parameter
+        (identifier)
+        (primitive_type)))
+    (primitive_type)
+    (block
+      (variable_declaration
+        (identifier)
+        (fstring_literal))
+      (expression_statement
+        (return_expression
+          (match_expression
+            (identifier)
+            (match_arm
+              (pattern_list
+                (range_pattern
+                  (char_literal)
+                  (char_literal)))
+              (int_literal))
+            (match_arm
+              (pattern_list
+                (identifier))
+              (binary_expression
+                (identifier)
+                (char_literal))
+              (int_literal))
+            (match_arm
+              (wildcard_pattern)
+              (int_literal))))))))

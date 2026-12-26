@@ -18,7 +18,8 @@ const DERIVE_JSON:    u32 = 2;
 const DERIVE_SQL_ROW: u32 = 4;
 const DERIVE_DEBUG:   u32 = 8;
 const DERIVE_HASH:    u32 = 16;
-const DERIVE_ALL:     u32 = 31;
+const DERIVE_DEFAULT: u32 = 32;
+const DERIVE_ALL:     u32 = 63;
 
 // ============================================================================
 // Formally Verified Helpers (`k verify src/k/compiler/derive_lower.k --solver builtin --stats`)
@@ -32,7 +33,7 @@ pure fn dl_mask_valid(mask: u32) -> bool
 
 pure fn dl_has_flag(mask: u32, flag: u32) -> bool
     requires valid_mask: mask <= DERIVE_ALL
-    requires single_flag: flag == DERIVE_EQ || flag == DERIVE_JSON || flag == DERIVE_SQL_ROW || flag == DERIVE_DEBUG || flag == DERIVE_HASH
+    requires single_flag: flag == DERIVE_EQ || flag == DERIVE_JSON || flag == DERIVE_SQL_ROW || flag == DERIVE_DEBUG || flag == DERIVE_HASH || flag == DERIVE_DEFAULT
     ensures exact: result == ((mask & flag) != 0)
 {
     return (mask & flag) != 0;
@@ -700,6 +701,12 @@ fn dl_emit_hash(out: u8[>..]&, st: AstStruct) {
     out.append("    return _h;\n}\n");
 }
 
+fn dl_emit_default(out: u8[>..]&, st: AstStruct) {
+    let sname = ast_str(st.name);
+    out.append("pure fn "); out.append(sname); out.append("_default() -> "); out.append(sname);
+    out.append(" {\n    return "); out.append(sname); out.append(" {};\n}\n");
+}
+
 fn comp_lower_derive_all() -> i64 {
     let has_json_deco = dl_has_user_decorator("JsonName");
     let has_col_deco = dl_has_user_decorator("Column");
@@ -727,8 +734,9 @@ fn comp_lower_derive_all() -> i64 {
                         else if sh_bytes_eq(tname, "SqlRow") { mask = mask | DERIVE_SQL_ROW; }
                         else if sh_bytes_eq(tname, "Debug") { mask = mask | DERIVE_DEBUG; }
                         else if sh_bytes_eq(tname, "Hash") { mask = mask | DERIVE_HASH; }
+                        else if sh_bytes_eq(tname, "Default") { mask = mask | DERIVE_DEFAULT; }
                         else {
-                            var em: u8[>..] = "unknown @derive target (supported: Eq, Json, SqlRow, Debug, Hash): ";
+                            var em: u8[>..] = "unknown @derive target (supported: Eq, Json, SqlRow, Debug, Hash, Default): ";
                             em.append(tname);
                             g_ast_diags.push(AstDiag {
                                 msg: ast_text_add(em[..]), fileidx: st.fileidx, line: app.line, col: app.col,
@@ -757,6 +765,7 @@ fn comp_lower_derive_all() -> i64 {
                     if dl_has_flag(mask, DERIVE_SQL_ROW) { dl_emit_sql_row(gen, st); }
                     if dl_has_flag(mask, DERIVE_DEBUG) { dl_emit_debug(gen, st); }
                     if dl_has_flag(mask, DERIVE_HASH) { dl_emit_hash(gen, st); }
+                    if dl_has_flag(mask, DERIVE_DEFAULT) { dl_emit_default(gen, st); }
                     if gen.len > 0 {
                         let _ = comp_parse_file(gen[..], st.fileidx, false);
                         lowered += 1;

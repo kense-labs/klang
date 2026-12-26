@@ -5310,7 +5310,8 @@ recursive fn vn_tr_expr(ctx: VnCtx&, nid: u32) -> u32 {
                             ctx.path_cond = old_p;
                             return NO_ID;
                         }
-                        item_c = vn_mk_bin(ctx, VN_AND, vn_mk_bin(ctx, VN_GTEQ, scr_cmp, lo_v), vn_mk_bin(ctx, VN_LTEQ, scr_cmp, hi_v));
+                        let hi_op = if pit.incl { VN_LTEQ } else { VN_LT };
+                        item_c = vn_mk_bin(ctx, VN_AND, vn_mk_bin(ctx, VN_GTEQ, scr_cmp, lo_v), vn_mk_bin(ctx, hi_op, scr_cmp, hi_v));
                     } else {
                         item_c = vn_mk_bin(ctx, VN_EQ, scr_cmp, lo_v);
                     }

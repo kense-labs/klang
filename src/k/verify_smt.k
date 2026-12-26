@@ -3443,7 +3443,7 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
                         vsmt_append_slice(ctx.tmp_buf, lo_o, lo_l);
                         ctx.tmp_buf.push(' ');
                         vsmt_append_slice(ctx.tmp_buf, cmp_o, cmp_l);
-                        ctx.tmp_buf.append(") (<= ");
+                        ctx.tmp_buf.append(if pit.incl { ") (<= " } else { ") (< " });
                         vsmt_append_slice(ctx.tmp_buf, cmp_o, cmp_l);
                         ctx.tmp_buf.push(' ');
                         vsmt_append_slice(ctx.tmp_buf, hi_o, hi_l);
@@ -9214,7 +9214,7 @@ recursive fn vsmt_bmc_emit_expr(out: u8[>..]&, fn_id: u32, sp_id: u32,
                     if !vsmt_bmc_emit_expr(out, fn_id, sp_id, inv_prefix, active_en, pit.lo) { return false; }
                     out.append(") && (");
                     if !vsmt_bmc_emit_expr(out, fn_id, sp_id, inv_prefix, active_en, n.a) { return false; }
-                    out.append(" <= ");
+                    out.append(if pit.incl { " <= " } else { " < " });
                     if !vsmt_bmc_emit_expr(out, fn_id, sp_id, inv_prefix, active_en, pit.hi) { return false; }
                     out.append("))");
                 } else {
@@ -9757,6 +9757,31 @@ fn vsmt_sarif_rule_for_status(st: u8) -> const u8[:] {
     if st == VSMT_VACUOUS { return "K-VERIFY/vacuous"; }
     if st == VSMT_WEAK_SPEC { return "K-VERIFY/weak-spec"; }
     return "K-VERIFY/unknown";
+}
+
+fn vsmt_repair_hint(st: u8, detail: const u8[:]) -> const u8[:] {
+    if st == VSMT_VACUOUS {
+        return "requires clauses are unsatisfiable; relax conflicting preconditions";
+    }
+    if st == VSMT_WEAK_SPEC {
+        return "ensures clause is tautological; strengthen it to bind result to input parameters";
+    }
+    if st == VSMT_COUNTEREXAMPLE {
+        if sh_find_sub(detail, 0, "overflow") >= 0 || sh_find_sub(detail, 0, "nowrap") >= 0 {
+            return "add requires bounds preventing arithmetic overflow or use wrapping `as!` / checked ops";
+        }
+        if sh_find_sub(detail, 0, "loop") >= 0 || sh_find_sub(detail, 0, "invariant") >= 0 {
+            return "strengthen loop invariant/decreases or handle the counterexample boundary case";
+        }
+        return "add a requires precondition excluding the counterexample input or fix the implementation branch";
+    }
+    if st == VSMT_UNKNOWN {
+        if sh_find_sub(detail, 0, "loop") >= 0 {
+            return "add explicit loop invariant and decreases clauses to help the prover";
+        }
+        return "simplify nonlinear/quantified terms, add an intermediate assert/lemma, or retry with --solver z3";
+    }
+    return "inspect the obligation and add missing preconditions or invariants";
 }
 
 var g_vsmt_active_emit_smt2: u8[>..] = [];
@@ -10471,6 +10496,10 @@ fn vsmt_verify_scope(out: u8[>..]&, only_prefix: const u8[:], solver_req: const 
                 sh_append_i64(body_out, sr.line);
                 body_out.append(",\"detail\":");
                 bce_json_append(body_out, smt_pool[sr.detail_o..(sr.detail_o + sr.detail_l)]);
+                if sr.status != VSMT_SMT_VERIFIED && sr.status != VSMT_BOUNDED_CHECKED {
+                    body_out.append(",\"hint\":");
+                    bce_json_append(body_out, vsmt_repair_hint(sr.status, smt_pool[sr.detail_o..(sr.detail_o + sr.detail_l)]));
+                }
                 if sr.repro_l > 0 {
                     body_out.append(",\"repro\":");
                     bce_json_append(body_out, smt_pool[sr.repro_o..(sr.repro_o + sr.repro_l)]);

@@ -117,6 +117,8 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
               query      Query definition-addressed call graph, hashes, and test impact (.k/store).
               api        Emit or check package contract interface summaries (.ki) for review and AI agents.
               ide        Run stateless CLI semantic queries (outline, def, refs, hover, symbols).
+              fix        Apply machine-applicable compiler quick fixes (let->var, typos, imports, ?/fails/needs).
+              mcp        Serve AI coding agents over the Model Context Protocol (MCP stdio JSON-RPC).
               doc        Show or export documentation for K files and symbols.
               fetch      Fetch the packages a program declares.
               cache      Report, prune, or clean K_HOME build artifacts.
@@ -317,6 +319,38 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
             Options:
               --json                Emit raw LSP JSON results on stdout.
               --stdlib dir          Override the standard library directory.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "fix") {
+        out.append("""
+            usage: k fix [file.k|dir] [options]
+
+            Apply machine-applicable compiler quick fixes atomically with cascading convergence.
+
+            Options:
+              --dry-run             Preview fixes without modifying files on disk.
+              --json                Emit structured JSON fix summary on stdout.
+              --max-passes <1..8>   Maximum cascading fix passes (default: 4).
+              --stdlib dir          Override the standard library directory.
+              --offline             Do not fetch remote dependencies.
+            """);
+        out.push('\n');
+        return true;
+    }
+    if sh_bytes_eq(topic, "mcp") {
+        out.append("""
+            usage: k mcp [options]
+
+            Start the built-in pure-K Model Context Protocol (MCP) stdio JSON-RPC server
+            exposing 9 tools (k_api, k_check, k_fix, k_verify, k_ide, k_query, k_test,
+            k_claims, k_format) with a warm in-memory LSP workspace.
+
+            Options:
+              --workspace dir       Default workspace root for relative tool targets.
+              --stdlib dir          Override the standard library directory.
+              --probe               Print MCP protocol version and tool list, then exit.
             """);
         out.push('\n');
         return true;
@@ -877,6 +911,12 @@ fn sh_takes_value(verb: const u8[:], arg: const u8[:]) -> bool {
     }
     if sh_bytes_eq(verb, "ide") {
         return sh_bytes_eq(arg, "--stdlib");
+    }
+    if sh_bytes_eq(verb, "fix") {
+        return sh_bytes_eq(arg, "--stdlib") || sh_bytes_eq(arg, "--max-passes");
+    }
+    if sh_bytes_eq(verb, "mcp") {
+        return sh_bytes_eq(arg, "--stdlib") || sh_bytes_eq(arg, "--workspace");
     }
     if sh_bytes_eq(verb, "claims") {
         return sh_bytes_eq(arg, "--only") || sh_bytes_eq(arg, "--diagnostics") ||

@@ -47,7 +47,94 @@ fn sh_sanitize_project_name(raw: const u8[:], out: u8[>..]&) {
 }
 
 // Emits NUL-delimited `relpath\0content\0...` pairs for `k init` / `k new`.
-fn sh_build_scaffold_files(out: u8[>..]&, proj_name: const u8[:], is_lib: bool) {
+fn sh_build_scaffold_files(out: u8[>..]&, proj_name: const u8[:], is_lib: bool, is_ai: bool = false) {
+    if is_ai {
+        let entry_file = if is_lib { proj_name } else { "main" };
+        out.append(entry_file);
+        out.append(".k");
+        out.push(0);
+        if is_lib {
+            out.append("namespace ");
+            out.append(proj_name);
+            out.append(";\n\n");
+        }
+        out.append("""
+            import std;
+
+            /// Domain value with built-in structural equality and default constructor.
+            @derive(Eq, Default)
+            readonly struct Counter {
+                readonly value: i64 = 0,
+            }
+
+            /// Pure, overflow-free increment with formal postcondition.
+            /// ```k run
+            """);
+        out.append("/// assert(");
+        if is_lib { out.append(proj_name); out.append("::"); }
+        out.append("bump(41) == 42);\n");
+        out.append("""
+            /// ```
+            nowrap pure fn bump(x: i64) -> i64
+                requires bounded: 0 <= x && x < 1000000
+                ensures exact: result == x + 1
+            {
+                return x + 1;
+            }
+            """);
+        if !is_lib {
+            out.append("\nfn main() {\n    let c = Counter_default();\n    print(f\"");
+            out.append(proj_name);
+            out.append(": next={bump(c.value)}\");\n}\n");
+        } else {
+            out.push('\n');
+        }
+        out.push(0);
+
+        out.append(entry_file);
+        out.append("_test.k");
+        out.push(0);
+        out.append("import std;\nimport testing;\nimport .");
+        out.append(entry_file);
+        out.append(";\n\nfn test_bump_snapshot() {\n    let n = ");
+        if is_lib { out.append(proj_name); out.append("::"); }
+        out.append("bump(41);\n    testing::expect_snapshot(\"bump_41\", f\"next={n}\", \"next=42\");\n}\n\n");
+        out.append("fn check_bump_inc(t: testing::ShrinkTape&) -> bool {\n    let x = testing::shrink_tape_pick_i64(t, 0, 1000);\n    return ");
+        if is_lib { out.append(proj_name); out.append("::"); }
+        out.append("bump(x) == x + 1;\n}\n\nfn prop_bump_monotonic() {\n    testing::prop_assert(\"bump_inc\", 100) { t => check_bump_inc(t) };\n}\n");
+        out.push(0);
+
+        out.append("AGENTS.md");
+        out.push(0);
+        out.append("""
+            # AI Agent Workflow Guide (K Language)
+
+            1. **Inspect public contracts first** (token-efficient): `k api .` (drift gate: `k api . --check api.ki`)
+            2. **Navigate symbols semantically** (no blind grep): `k ide outline <file.k>`, `k ide def <file>:<line>:<col>`, `k ide refs ...`
+            3. **Or connect over MCP**: run `k mcp --workspace .` (9 built-in tools: `k_api`, `k_check`, `k_fix`, `k_verify`, `k_ide`, `k_query`, `k_test`, `k_claims`, `k_format`)
+            4. **Auto-heal compiler errors**: `k fix .` (or `k fix . --dry-run --json`)
+            5. **Verify contracts & run all tests**: `k verify . --solver builtin --stats && k test -j auto --doc`
+            6. **Accept intentional snapshot updates**: `k test -u`
+            """);
+        out.push('\n');
+        out.push(0);
+
+        out.append("k.kcl\0");
+        format(out, "package { name = \"", proj_name, "\" version = \"0.1.0\" capabilities = \"Console, Env, Fs, Clock, Rand, Ffi\" }\n",
+            "dependencies {}\ndev_dependencies {}\nbuild { entry = \"", entry_file, ".k\" output = \"build\" }\n",
+            "test { directory = \".\" }\n",
+            "tasks {\n    check = \"k check ", entry_file, ".k\"\n",
+            "    verify = \"k verify ", entry_file, ".k --solver builtin --stats\"\n",
+            "    test = \"k test -j auto --doc\"\n",
+            "    api = \"k api ", entry_file, ".k\"\n}\n");
+        out.push(0);
+
+        out.append(".gitignore");
+        out.push(0);
+        out.append(".k-state/\n.k/\nbuild/\nbuild-*/\n*.out\n*.exe\n*.wasm\n");
+        out.push(0);
+        return;
+    }
     if is_lib {
         // <proj_name>.k
         out.append(proj_name);
@@ -130,6 +217,7 @@ fn sh_build_scaffold_files(out: u8[>..]&, proj_name: const u8[:], is_lib: bool) 
 // Pure-K `k init` / `k new` subcommand (`src/cli_project.h`).
 fn sh_run_init_or_new(is_new: bool, args_nul: const u8[:]) -> i64 {
     var is_lib = false;
+    var is_ai = false;
     var force = false;
     var explicit_name: u8[>..] = [];
     var target:        u8[>..] = [];
@@ -143,6 +231,8 @@ fn sh_run_init_or_new(is_new: bool, args_nul: const u8[:]) -> i64 {
         pos = nul + 1;
         if sh_bytes_eq(a, "--lib") {
             is_lib = true;
+        } else if sh_bytes_eq(a, "--ai") {
+            is_ai = true;
         } else if sh_bytes_eq(a, "--force") {
             force = true;
         } else if sh_bytes_eq(a, "--name") && pos < args_nul.len {
@@ -225,7 +315,7 @@ fn sh_run_init_or_new(is_new: bool, args_nul: const u8[:]) -> i64 {
     }
 
     var packed: u8[>..] = [];
-    sh_build_scaffold_files(packed, proj_name[..], is_lib);
+    sh_build_scaffold_files(packed, proj_name[..], is_lib, is_ai);
     if !force {
         var p: i64 = 0;
         while p < packed.len {

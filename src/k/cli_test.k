@@ -190,11 +190,17 @@ fn sh_render_test_report(out: u8[>..]&, as_json: bool, packed: const u8[:]) {
             if ob > oa {
                 var prop_seed:   u8[>..] = [];
                 var prop_replay: u8[>..] = [];
+                var diff_json:   u8[>..] = [];
                 if sh_extract_line_tag(packed[oa..ob], "K_PROP_SEED=", prop_seed) {
                     sh_json_member_str(out, true, "seed", prop_seed[..]);
                 }
                 if sh_extract_line_tag(packed[oa..ob], "K_PROP_REPLAY=", prop_replay) {
                     sh_json_member_str(out, true, "replay", prop_replay[..]);
+                }
+                if sh_extract_line_tag(packed[oa..ob], "K_TEST_DIFF_JSON=", diff_json) &&
+                   diff_json.len >= 2 && diff_json[0] == '{' && diff_json[diff_json.len - 1] == '}' {
+                    out.append(",\"diff\":");
+                    out.append(diff_json[..]);
                 }
                 sh_json_member_str(out, true, "output", packed[oa..ob]);
             }
@@ -672,7 +678,7 @@ fn sh_test_extract_doc_tests(orig_file: const u8[:], src: const u8[:], tmp_dir: 
                             let has_main = sh_contains(body[..], "fn main(") ||
                                            sh_contains(body[..], "fn ::main(") ||
                                            sh_contains(body[..], "async fn main(");
-                            let use_overlay = !orig_has_main && !has_main;
+                            let use_overlay = !has_main;
                             if has_main {
                                 syn.append(body[..]);
                             } else {
@@ -700,7 +706,30 @@ fn sh_test_extract_doc_tests(orig_file: const u8[:], src: const u8[:], tmp_dir: 
                                     syn.append(src[0..hdr]);
                                     if !has_std { syn.append("import std;\n"); }
                                     syn.append(imps[..]);
-                                    syn.append(src[hdr..src.len]);
+                                    if orig_has_main {
+                                        var sp: i64 = hdr;
+                                        while sp < src.len {
+                                            var se = sh_find_byte(src, sp, '\n');
+                                            if se < 0 { se = src.len; }
+                                            let sl = src[sp..se];
+                                            if sh_starts_with(sl, "fn main(") {
+                                                syn.append("fn __k_doctest_host_main(");
+                                                syn.append(sl[8..sl.len]);
+                                            } else if sh_starts_with(sl, "fn ::main(") {
+                                                syn.append("fn ::__k_doctest_host_main(");
+                                                syn.append(sl[10..sl.len]);
+                                            } else if sh_starts_with(sl, "async fn main(") {
+                                                syn.append("async fn __k_doctest_host_main(");
+                                                syn.append(sl[14..sl.len]);
+                                            } else {
+                                                syn.append(sl);
+                                            }
+                                            if se < src.len { syn.push('\n'); }
+                                            sp = if se < src.len { se + 1 } else { src.len };
+                                        }
+                                    } else {
+                                        syn.append(src[hdr..src.len]);
+                                    }
                                     if syn.len > 0 && syn[syn.len - 1] != '\n' { syn.push('\n'); }
                                     syn.append("fn ::main() {\n");
                                     syn.append(stmts[..]);

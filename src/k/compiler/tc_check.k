@@ -1839,8 +1839,144 @@ recursive fn tc_check_ident(nid: u32) -> TcVal {
     g_tc_msg.clear();
     g_tc_msg.append("unknown identifier: ");
     g_tc_msg.append(nm);
+    var typo_cand: u8[>..] = [];
+    let has_typo = tc_find_typo_candidate(nm, typo_cand);
+    if has_typo {
+        g_tc_msg.append("; did you mean '");
+        g_tc_msg.append(typo_cand[..]);
+        g_tc_msg.append("'?");
+    }
     tc_error_node(nid, g_tc_msg[..]);
+    let cc_pos = sh_find_sub(nm, 0, "::");
+    if cc_pos > 0 && tc_is_known_stdlib_ns(nm[0..cc_pos]) {
+        var ititle: u8[>..] = "Add 'import ";
+        ititle.append(nm[0..cc_pos]);
+        ititle.append(";'");
+        var irepl: u8[>..] = "import ";
+        irepl.append(nm[0..cc_pos]);
+        irepl.append(";\n");
+        ast_attach_last_diag_fix(ititle[..], n.fileidx, 1, 1, 1, 1, irepl[..]);
+    } else if has_typo && n.line > 0 && n.col > 0 {
+        var ftitle: u8[>..] = "Replace with '";
+        ftitle.append(typo_cand[..]);
+        ftitle.push('\'');
+        let eln = if n.end_line > 0 { n.end_line } else { n.line };
+        let ecol = if n.end_col > 0 { n.end_col } else { n.col + (nm.len as u32) };
+        ast_attach_last_diag_fix(ftitle[..], n.fileidx, n.line, n.col, eln, ecol, typo_cand[..]);
+    }
     return tc_val_void();
+}
+
+fn tc_is_known_stdlib_ns(ns: const u8[:]) -> bool {
+    sh_bytes_eq(ns, "json") || sh_bytes_eq(ns, "http") || sh_bytes_eq(ns, "crypto") ||
+    sh_bytes_eq(ns, "testing") || sh_bytes_eq(ns, "os") || sh_bytes_eq(ns, "fs") ||
+    sh_bytes_eq(ns, "fmt") || sh_bytes_eq(ns, "time") || sh_bytes_eq(ns, "net") ||
+    sh_bytes_eq(ns, "sql") || sh_bytes_eq(ns, "sync") || sh_bytes_eq(ns, "embed") ||
+    sh_bytes_eq(ns, "verify") || sh_bytes_eq(ns, "regex") || sh_bytes_eq(ns, "url") ||
+    sh_bytes_eq(ns, "uuid") || sh_bytes_eq(ns, "path") || sh_bytes_eq(ns, "cli") ||
+    sh_bytes_eq(ns, "log") || sh_bytes_eq(ns, "metrics") || sh_bytes_eq(ns, "base64") ||
+    sh_bytes_eq(ns, "hex") || sh_bytes_eq(ns, "binary") || sh_bytes_eq(ns, "csv") ||
+    sh_bytes_eq(ns, "toml") || sh_bytes_eq(ns, "math") || sh_bytes_eq(ns, "rand") ||
+    sh_bytes_eq(ns, "std") || sh_bytes_eq(ns, "tasks") || sh_bytes_eq(ns, "channel")
+}
+
+// Fast bounded Levenshtein distance returning 0, 1, 2, or 3 (>2) for typo quick fixes.
+fn tc_edit_dist_le2(a: const u8[:], b: const u8[:]) -> i64 {
+    let la = a.len;
+    let lb = b.len;
+    let diff = if la > lb { la - lb } else { lb - la };
+    if diff > 2 { return 3; }
+    if la == 0 { return lb; }
+    if lb == 0 { return la; }
+    if la > 40 || lb > 40 { return 3; }
+    var prev: i64[42] = [0; 42];
+    var curr: i64[42] = [0; 42];
+    for j in 0..(lb + 1) { prev[j] = j; }
+    for i in 1..(la + 1) {
+        curr[0] = i;
+        var row_min = curr[0];
+        for j in 1..(lb + 1) {
+            let cost: i64 = if a[i - 1] == b[j - 1] { 0 } else { 1 };
+            var v = prev[j] + 1;
+            if curr[j - 1] + 1 < v { v = curr[j - 1] + 1; }
+            if prev[j - 1] + cost < v { v = prev[j - 1] + cost; }
+            if i >= 2 && j >= 2 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
+                if prev[j - 1] < v && cost == 1 { v = prev[j - 1]; }
+            }
+            curr[j] = v;
+            if v < row_min { row_min = v; }
+        }
+        if row_min > 2 { return 3; }
+        for j in 0..(lb + 1) { prev[j] = curr[j]; }
+    }
+    return if prev[lb] > 2 { 3 } else { prev[lb] };
+}
+
+fn tc_find_typo_candidate(nm: const u8[:], out: u8[>..]&) -> bool {
+    if nm.len < 2 || nm.len > 40 || sh_find_sub(nm, 0, "::") >= 0 { return false; }
+    let max_d: i64 = if nm.len >= 4 { 2 } else { 1 };
+    var best_d:   i64     = max_d + 1;
+    var best_cnt: i64     = 0;
+    var best:     u8[>..] = [];
+
+    var vi: i64 = g_tc_scope_vars.len - 1;
+    while vi >= 0 {
+        let vid = g_tc_scope_vars[vi];
+        if vid < g_tc_vars.len {
+            let cand = ast_str(g_tc_vars[vid as i64].name);
+            if cand.len > 0 && !sh_starts_with(cand, "__k_") && !sh_bytes_eq(cand, nm) {
+                let d = tc_edit_dist_le2(nm, cand);
+                if d <= max_d {
+                    if d < best_d {
+                        best_d = d; best_cnt = 1; best.clear(); best.append(cand);
+                    } else if d == best_d && !sh_bytes_eq(best[..], cand) {
+                        best_cnt += 1;
+                    }
+                }
+            }
+        }
+        vi -= 1;
+    }
+
+    var fi: i64 = 0;
+    let fn_lim = if g_ast_fns.len < 512 { g_ast_fns.len } else { 512 };
+    while fi < fn_lim {
+        let f = g_ast_fns[fi];
+        fi += 1;
+        if (f.flags & FNF_NESTED) != 0 { continue; }
+        let cand = ast_str(f.name);
+        if cand.len == 0 || sh_starts_with(cand, "__k_") || sh_bytes_eq(cand, nm) { continue; }
+        let d = tc_edit_dist_le2(nm, cand);
+        if d <= max_d {
+            if d < best_d {
+                best_d = d; best_cnt = 1; best.clear(); best.append(cand);
+            } else if d == best_d && !sh_bytes_eq(best[..], cand) {
+                best_cnt += 1;
+            }
+        }
+    }
+    if best_cnt == 1 && best.len > 0 {
+        out.append(best[..]);
+        return true;
+    }
+    return false;
+}
+
+fn tc_line_has_let_at(fileidx: i32, line: u32, col: u32) -> bool {
+    if fileidx < 0 || fileidx >= g_prog_files.len || line == 0 || col == 0 { return false; }
+    let fpath = ast_str(g_prog_files[fileidx].path);
+    var src: u8[>..] = [];
+    if !os::read_file(fpath, src) { return false; }
+    var cur_ln: u32 = 1;
+    var p:      i64 = 0;
+    while p < src.len && cur_ln < line {
+        if src[p] == '\n' { cur_ln += 1; }
+        p += 1;
+    }
+    let off = p + col - 1;
+    if off < 0 || off + 4 > src.len { return false; }
+    return src[off] == 'l' && src[off + 1] == 'e' && src[off + 2] == 't' &&
+           (src[off + 3] == ' ' || src[off + 3] == '\t');
 }
 
 recursive fn tc_check_unary(nid: u32, expected: u32) -> TcVal {
@@ -14313,6 +14449,35 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
         } else {
             g_tc_msg.append("unknown function: ");
             g_tc_msg.append(nm);
+            var f_typo: u8[>..] = [];
+            let has_ftypo = tc_find_typo_candidate(nm, f_typo);
+            if has_ftypo {
+                g_tc_msg.append("; did you mean '");
+                g_tc_msg.append(f_typo[..]);
+                g_tc_msg.append("'?");
+            }
+            tc_error_node(nid, g_tc_msg[..]);
+            let cc_f = sh_find_sub(nm, 0, "::");
+            if cc_f > 0 && tc_is_known_stdlib_ns(nm[0..cc_f]) {
+                var ititle: u8[>..] = "Add 'import ";
+                ititle.append(nm[0..cc_f]);
+                ititle.append(";'");
+                var irepl: u8[>..] = "import ";
+                irepl.append(nm[0..cc_f]);
+                irepl.append(";\n");
+                ast_attach_last_diag_fix(ititle[..], g_ast_nodes[nid as i64].fileidx, 1, 1, 1, 1, irepl[..]);
+            } else if has_ftypo {
+                let cn = g_ast_nodes[g_ast_nodes[nid as i64].a as i64];
+                if cn.line > 0 && cn.col > 0 {
+                    var ft2: u8[>..] = "Replace with '";
+                    ft2.append(f_typo[..]);
+                    ft2.push('\'');
+                    let eln = if cn.end_line > 0 { cn.end_line } else { cn.line };
+                    let ecol = if cn.end_col > 0 { cn.end_col } else { cn.col + (nm.len as u32) };
+                    ast_attach_last_diag_fix(ft2[..], cn.fileidx, cn.line, cn.col, eln, ecol, f_typo[..]);
+                }
+            }
+            return tc_val_void();
         }
         tc_error_node(nid, g_tc_msg[..]);
         return tc_val_void();
@@ -16429,6 +16594,11 @@ recursive fn tc_check_assign(nid: u32) {
                     }
                     g_tc_msg.append(" (§4.4)");
                     tc_error_node(nid, g_tc_msg[..]);
+                    if (lvd_e.flags & (VF_ISPARAM | VF_ISGLOBAL | VF_CONSTLIT)) == 0 &&
+                       tc_line_has_let_at(lvd_e.fileidx, lvd_e.line, lvd_e.col) {
+                        ast_attach_last_diag_fix("Change 'let' to 'var'", lvd_e.fileidx,
+                                                 lvd_e.line, lvd_e.col, lvd_e.line, lvd_e.col + 3, "var");
+                    }
                     return;
                 }
             }
@@ -17373,15 +17543,16 @@ fn tc_desugar_slice_match(nid: u32, scr_is_arr: bool, aoff: u32, alen: u32) -> b
     let n = g_ast_nodes[nid as i64];
     var wi: u32 = 0;
     while wi < alen {
-        if g_ast_arms[(aoff + wi) as i64].is_wildcard && wi + 1 < alen {
+        let warm = g_ast_arms[(aoff + wi) as i64];
+        if warm.is_wildcard && warm.guard_expr == NO_ID && wi + 1 < alen {
             tc_error_node(g_ast_arms[(aoff + wi + 1) as i64].body, "_ must be the last match arm");
             return false;
         }
         wi += 1;
     }
     let last_arm = g_ast_arms[(aoff + alen - 1) as i64];
-    if !last_arm.is_wildcard {
-        tc_error_node(nid, "byte-slice match requires a wildcard '_' arm");
+    if !last_arm.is_wildcard || last_arm.guard_expr != NO_ID {
+        tc_error_node(nid, "byte-slice match requires an unguarded wildcard '_' arm");
         return false;
     }
 
@@ -17411,7 +17582,9 @@ fn tc_desugar_slice_match(nid: u32, scr_is_arr: bool, aoff: u32, alen: u32) -> b
         var arm_cond: u32      = NO_ID;
         var binds:    u32[>..] = [];
 
-        if arm.is_slice_pat {
+        if arm.is_wildcard {
+            arm_cond = arm.guard_expr;
+        } else if arm.is_slice_pat {
             let plen = arm.items_len as i64;
             let len_op = if arm.has_rest { TK_GTEQ } else { TK_EQ };
             arm_cond = tc_sm_bin(len_op, tc_sm_len(scr_nm, afi, aln, acl), tc_sm_int(plen, afi, aln, acl), afi, aln, acl);
@@ -17474,6 +17647,26 @@ fn tc_desugar_slice_match(nid: u32, scr_is_arr: bool, aoff: u32, alen: u32) -> b
             }
         }
 
+        if !arm.is_wildcard && arm.guard_expr != NO_ID {
+            if binds.len == 0 {
+                arm_cond = tc_sm_bin(TK_ANDAND, arm_cond, arm.guard_expr, afi, aln, acl);
+            } else {
+                let gb_base = g_tmp_nodes.len;
+                for bi in 0..binds.len { g_tmp_nodes.push(comp_clone_node(binds[bi])); }
+                let gboff, gblen = ast_commit_nodes(gb_base);
+                let gblk = ast_new_node(AstNode {
+                    kind:    NK_BLOCK,
+                    fileidx: afi,
+                    line:    aln,
+                    col:     acl,
+                    a:       gboff,
+                    b:       gblen,
+                    c:       arm.guard_expr,
+                });
+                arm_cond = tc_sm_bin(TK_ANDAND, arm_cond, gblk, afi, aln, acl);
+            }
+        }
+
         let tb_base = g_tmp_nodes.len;
         for bi in 0..binds.len { g_tmp_nodes.push(binds[bi]); }
         let tboff, tblen = ast_commit_nodes(tb_base);
@@ -17495,6 +17688,169 @@ fn tc_desugar_slice_match(nid: u32, scr_is_arr: bool, aoff: u32, alen: u32) -> b
             b:       then_blk,
             c:       cur_else,
         });
+        ai -= 1;
+    }
+
+    let sbase = g_tmp_nodes.len;
+    g_tmp_nodes.push(scr_let);
+    let soff, slen = ast_commit_nodes(sbase);
+    g_ast_nodes[nid as i64].kind = NK_BLOCK;
+    g_ast_nodes[nid as i64].a = soff;
+    g_ast_nodes[nid as i64].b = slen;
+    g_ast_nodes[nid as i64].c = cur_else;
+    return true;
+}
+
+// Desugar a guarded integer or enum `match` (`pat if cond => expr`) into value-producing
+// `if`/`else` or nested unguarded `match` expressions inside `NK_BLOCK`, preserving BCE,
+// all 5 backends, and `k verify --cross-check` parity.
+fn tc_desugar_guarded_match(nid: u32, is_enum: bool, aoff: u32, alen: u32) -> bool {
+    let n = g_ast_nodes[nid as i64];
+    var wi: u32 = 0;
+    while wi < alen {
+        let warm = g_ast_arms[(aoff + wi) as i64];
+        if warm.is_wildcard && warm.guard_expr == NO_ID && wi + 1 < alen {
+            tc_error_node(g_ast_arms[(aoff + wi + 1) as i64].body, "_ must be the last match arm");
+            return false;
+        }
+        wi += 1;
+    }
+    let last_arm = g_ast_arms[(aoff + alen - 1) as i64];
+    if !last_arm.is_wildcard || last_arm.guard_expr != NO_ID {
+        tc_error_node(nid, "guarded match requires an unguarded '_' wildcard arm");
+        return false;
+    }
+
+    var snm_buf: u8[>..] = "__k_gscr_";
+    sh_append_i64(snm_buf, nid);
+    let scr_nm = ast_text_add(snm_buf[..]);
+    let scr_let = tc_sm_let(scr_nm, n.a, n.fileidx, n.line, n.col);
+
+    var cur_else = ast_new_node(AstNode {
+        kind:    NK_BLOCK,
+        fileidx: n.fileidx,
+        line:    n.line,
+        col:     n.col,
+        a:       0,
+        b:       0,
+        c:       last_arm.body,
+    });
+
+    var ai: i64 = (alen as i64) - 2;
+    while ai >= 0 {
+        let arm = g_ast_arms[aoff + ai];
+        let ab = g_ast_nodes[arm.body as i64];
+        let afi = ab.fileidx;
+        let aln = ab.line;
+        let acl = ab.col;
+
+        if arm.is_wildcard {
+            let then_blk = ast_new_node(AstNode {
+                kind: NK_BLOCK, fileidx: afi, line: aln, col: acl, a: 0, b: 0, c: arm.body,
+            });
+            cur_else = ast_new_node(AstNode {
+                kind: NK_IFEXPR, fileidx: afi, line: aln, col: acl,
+                a: arm.guard_expr, b: then_blk, c: cur_else,
+            });
+        } else if is_enum {
+            var body_expr = arm.body;
+            if arm.guard_expr != NO_ID {
+                let tb = ast_new_node(AstNode {
+                    kind: NK_BLOCK, fileidx: afi, line: aln, col: acl, a: 0, b: 0, c: arm.body,
+                });
+                body_expr = ast_new_node(AstNode {
+                    kind: NK_IFEXPR, fileidx: afi, line: aln, col: acl,
+                    a: arm.guard_expr, b: tb, c: comp_clone_node(cur_else),
+                });
+            }
+            let abase = g_tmp_arms.len;
+            g_tmp_arms.push(AstMatchArm {
+                is_wildcard: false,
+                byref:       arm.byref,
+                generated:   arm.generated,
+                items_off:   arm.items_off,
+                items_len:   arm.items_len,
+                binder:      arm.binder,
+                body:        body_expr,
+            });
+            g_tmp_arms.push(AstMatchArm {
+                is_wildcard: true,
+                body:        cur_else,
+            });
+            let mao, mal = ast_commit_arms(abase);
+            cur_else = ast_new_node(AstNode {
+                kind:    NK_MATCHEXPR,
+                fileidx: afi,
+                line:    aln,
+                col:     acl,
+                a:       tc_sm_ident(scr_nm, afi, aln, acl),
+                b:       mao,
+                c:       mal,
+            });
+        } else {
+            var is_var_bind = false;
+            var bind_nm = AstSpan {};
+            if arm.items_len == 1 {
+                let pi0 = g_ast_patitems[arm.items_off as i64];
+                if pi0.lo != NO_ID && pi0.hi == NO_ID && !pi0.dot {
+                    let el0 = g_ast_nodes[pi0.lo as i64];
+                    if el0.kind == NK_IDENT && !ast_span_contains_cc(el0.text) &&
+                       tc_lookup_global(ast_str(el0.text), ast_str(el0.ns)) == NO_ID {
+                        is_var_bind = true;
+                        bind_nm = el0.text;
+                    }
+                }
+            }
+            if is_var_bind {
+                if arm.guard_expr == NO_ID {
+                    tc_error_node(arm.body, "identifier match binding requires an 'if' guard or use '_'");
+                    return false;
+                }
+                let glet = tc_sm_let(bind_nm, tc_sm_ident(scr_nm, afi, aln, acl), afi, aln, acl);
+                let gbase = g_tmp_nodes.len;
+                g_tmp_nodes.push(glet);
+                let goff, glen = ast_commit_nodes(gbase);
+                let gblk = ast_new_node(AstNode {
+                    kind: NK_BLOCK, fileidx: afi, line: aln, col: acl, a: goff, b: glen, c: arm.guard_expr,
+                });
+                let blet = tc_sm_let(bind_nm, tc_sm_ident(scr_nm, afi, aln, acl), afi, aln, acl);
+                let bbase = g_tmp_nodes.len;
+                g_tmp_nodes.push(blet);
+                let boff, blen = ast_commit_nodes(bbase);
+                let tblk = ast_new_node(AstNode {
+                    kind: NK_BLOCK, fileidx: afi, line: aln, col: acl, a: boff, b: blen, c: arm.body,
+                });
+                cur_else = ast_new_node(AstNode {
+                    kind: NK_IFEXPR, fileidx: afi, line: aln, col: acl, a: gblk, b: tblk, c: cur_else,
+                });
+            } else {
+                var arm_cond: u32 = NO_ID;
+                var j: u32 = 0;
+                while j < arm.items_len {
+                    let pi = g_ast_patitems[(arm.items_off + j) as i64];
+                    var ic: u32 = NO_ID;
+                    if pi.hi != NO_ID {
+                        let c_lo = tc_sm_bin(TK_GTEQ, tc_sm_ident(scr_nm, afi, aln, acl), pi.lo, afi, aln, acl);
+                        let hi_op = if pi.incl { TK_LTEQ } else { TK_LT };
+                        let c_hi = tc_sm_bin(hi_op, tc_sm_ident(scr_nm, afi, aln, acl), pi.hi, afi, aln, acl);
+                        ic = tc_sm_bin(TK_ANDAND, c_lo, c_hi, afi, aln, acl);
+                    } else {
+                        ic = tc_sm_bin(TK_EQ, tc_sm_ident(scr_nm, afi, aln, acl), pi.lo, afi, aln, acl);
+                    }
+                    arm_cond = if arm_cond == NO_ID { ic } else { tc_sm_bin(TK_OROR, arm_cond, ic, afi, aln, acl) };
+                    j += 1;
+                }
+                if arm.guard_expr != NO_ID {
+                    arm_cond = tc_sm_bin(TK_ANDAND, arm_cond, arm.guard_expr, afi, aln, acl);
+                }
+                let tblk = ast_new_node(AstNode {
+                    kind: NK_BLOCK, fileidx: afi, line: aln, col: acl, a: 0, b: 0, c: arm.body,
+                });
+                cur_else = ast_new_node(AstNode {
+                    kind: NK_IFEXPR, fileidx: afi, line: aln, col: acl, a: arm_cond, b: tblk, c: cur_else,
+                });
+            }
+        }
         ai -= 1;
     }
 
@@ -17571,16 +17927,32 @@ recursive fn tc_check_match(nid: u32, expected: u32) -> TcVal {
         tc_ensure_node_tables();
         return tc_check_block(nid, expected, true);
     }
-    tc_flow_pop(m_sm_lm, m_sm_gm, m_sm_km);
     let is_enum = st.kind == TY_ENUM;
     let is_int = st.kind == TY_INT;
     if !is_enum && !is_int {
+        tc_flow_pop(m_sm_lm, m_sm_gm, m_sm_km);
         g_tc_msg.clear();
         g_tc_msg.append("cannot match on a value of type ");
         tc_append_type_str(g_tc_msg, scr.type_id);
         tc_error_node(nid, g_tc_msg[..]);
         return tc_val_void();
     }
+    var has_guard = false;
+    var gi_g: u32 = 0;
+    while gi_g < alen {
+        if g_ast_arms[(aoff + gi_g) as i64].guard_expr != NO_ID { has_guard = true; break; }
+        gi_g += 1;
+    }
+    if has_guard {
+        tc_flow_restore(m_sm_snap);
+        tc_flow_pop(m_sm_lm, m_sm_gm, m_sm_km);
+        if !tc_desugar_guarded_match(nid, is_enum, aoff, alen) {
+            return tc_val_void();
+        }
+        tc_ensure_node_tables();
+        return tc_check_block(nid, expected, true);
+    }
+    tc_flow_pop(m_sm_lm, m_sm_gm, m_sm_km);
 
     // Check `const for` variant_owner & wildcard-not-last before checking arms
     var wi: u32 = 0;
@@ -17925,7 +18297,11 @@ recursive fn tc_check_match(nid: u32, expected: u32) -> TcVal {
                 let _ = hi_uns;
                 var end_incl = lo_v;
                 if pi.hi != NO_ID {
-                    let is_empty = if sit == IS_U64 { (hi_v as u64) <= (lo_v as u64) } else { hi_v <= lo_v };
+                    let is_empty = if pi.incl {
+                        if sit == IS_U64 { (hi_v as u64) < (lo_v as u64) } else { hi_v < lo_v }
+                    } else {
+                        if sit == IS_U64 { (hi_v as u64) <= (lo_v as u64) } else { hi_v <= lo_v }
+                    };
                     if is_empty {
                         if g_tc_m_alo.len > alo_base {
                             g_tc_m_alo.pop_n(g_tc_m_alo.len - alo_base);
@@ -17936,7 +18312,7 @@ recursive fn tc_check_match(nid: u32, expected: u32) -> TcVal {
                         tc_pop_scope();
                         return tc_val_void();
                     }
-                    end_incl = (((hi_v as u64) - 1) as i64);
+                    end_incl = if pi.incl { hi_v } else { (((hi_v as u64) - 1) as i64) };
                 }
                 let sign_bit: u64 = (1 as u64) << 63;
                 let klo:      u64 = if sit == IS_U64 { lo_v as u64 } else { (lo_v as u64) ^ sign_bit };

@@ -1,4 +1,4 @@
-// Wave 35: Extended @derive(Eq, Json, SqlRow, Debug, Hash) + fails×refinement SMT
+// Wave 35: Extended @derive(Eq, Json, SqlRow, Debug, Hash) + fails×refinement SMT — spec §7.18
 import std;
 import json;
 import sql;

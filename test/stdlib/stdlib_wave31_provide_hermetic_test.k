@@ -1,4 +1,4 @@
-// Wave 31: Transparent Scoped Service Injection (`provide { Fs, Clock }`)
+// Wave 31: Transparent Scoped Service Injection (`provide { Fs, Clock }`) — spec §7.17
 // Verifies zero-overhead-when-inactive hermetic testing across:
 //   1. `provide { Fs = mem }` transparent VFS hooks for unmodified `os::*` calls + nested shadowing
 //   2. `provide { Clock = &clk }` virtual clock + instant deterministic `tasks::race` / `tasks::timeout`
