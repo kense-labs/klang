@@ -55,7 +55,7 @@
 <a id="1-pipeline"></a>
 ## 1. 流水线
 
-> **纯 K 自举源码映射：** 编译器现已 **100% 采用纯 K 实现**于 `src/k/compiler/`（全仓零 C++），由 `bootstrap/k_selfhost.{c,h}` 引导并由 `src/k/cli_main.k` + `src/k_main.c` 驱动。下文各节为便于查阅历史设计所保留的 `.h`/`.cpp` 文件名均与纯 K 模块一一对应：`main.cpp` → `src/k/cli_main.k`，`lexer.h`/`parser.h`/`program.h`/`resolve.h` → `src/k/compiler/{lexer,parser,program,resolve}.k`，`typecheck*.h` → `src/k/compiler/tc_*.k`，`optimize*.h` → `src/k/compiler/opt.k`，`bce.h` → `src/k/compiler/bce.k`，`codegen*.h` → `src/k/compiler/cg_*.k`，`lsp_*.h` → `src/k/compiler/lsp_*.k`，`jit.h` → `src/k/jit.k` + `src/jit_runtime.c`。
+> **纯 K 自举源码映射：** 编译器现已 **100% 采用纯 K 实现**于 `src/k/compiler/`（全仓零 C++），由 `bootstrap/k_selfhost_{common.h,h,00..07.c}` 引导并由 `src/k/cli_main.k` + `src/k_main.c` 驱动。下文各节为便于查阅历史设计所保留的 `.h`/`.cpp` 文件名均与纯 K 模块一一对应：`main.cpp` → `src/k/cli_main.k`，`lexer.h`/`parser.h`/`program.h`/`resolve.h` → `src/k/compiler/{lexer,parser,program,resolve}.k`，`typecheck*.h` → `src/k/compiler/tc_*.k`，`optimize*.h` → `src/k/compiler/opt.k`，`bce.h` → `src/k/compiler/bce.k`，`codegen*.h` → `src/k/compiler/cg_*.k`，`lsp_*.h` → `src/k/compiler/lsp_*.k`，`jit.h` → `src/k/jit.k` + `src/jit_runtime.c`。
 
 驱动层（`src/k/cli_main.k`，原 `main.cpp`）按以下顺序运行各个阶段：
 

@@ -27,7 +27,7 @@ dependency on building native artifacts. The CLI selects package fetch mode
 per invocation and passes its offline choice to the native builder. The
 workspace selects offline mode per analysis, including when embedded in a
 process that also runs CLI commands. An import that needs an uncached package
-reports a diagnostic at the import. All compiler passes are implemented in pure K under `src/k/compiler/` (bootstrapped through a pure-C11 seed in `bootstrap/k_selfhost.{c,h}` with a 3-stage byte-for-byte fixed point).
+reports a diagnostic at the import. All compiler passes are implemented in pure K under `src/k/compiler/` (bootstrapped through an 8-shard pure-C11 seed in `bootstrap/k_selfhost_{common.h,h,00..07.c}` with a 3-stage byte-for-byte fixed point).
 
 ## Start with the resource
 

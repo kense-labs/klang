@@ -1,6 +1,30 @@
 # Changelog
 
-## Unreleased
+## v0.9.5 (2026-12-27)
+
+### Verifier Soundness Fixes, Signed Div/Mod Parity, BCE/Codegen Speedups & Native Custom `format()`
+
+- **Formal Verifier Contract-Cast Soundness & `par for` Data-Race Guard (`src/k/{verify_native,verify_smt}.k`, `src/k/compiler/bce.k`)**:
+  - Resolved unspecialized `TK_AS` / `TK_AS_BANG` contract cast target types (`vn_eval_cast_target_type` + `vn_cast_bounds_sound` SMT-verified in `selfhost.k`) and enforced fail-closed narrowing/signedness guards across both `verify_native.k` and `verify_smt.k` (eliminating false `SMT-Verified` proofs on silent integer wrapping/truncation inside contracts).
+  - Updated `par for` induction-variable injection check (`bce.k`) to reject non-lossless integer casts (`as` / `as!`) that can collapse distinct loop iterations onto the same destination element (`par_for_cast_injective` SMT-verified).
+- **Full 4-Quadrant Signed/Negative Divisor `/` & `%` Parity (`src/k/verify_native.k`)**:
+  - Extended `vn_eval_div_mod` on K's builtin prover with full 4-quadrant C11 truncating-toward-zero semantics (`vn_div_trunc_bounds` & `vn_mod_trunc_bounds` SMT-verified), matching `--solver z3` across negative dividends and negative divisors (`--cross-check` 0 disagreements; `selfhost.k` rises to **13,243** obligations across **4,626** functions with **37** `SMT-Verified`).
+- **BCE Global Invariant Pruning & Zero-Check Hot Byte Scanners (`src/k/compiler/{bce,bce_domain,cg_frames}.k`, `src/k/strutil.k`)**:
+  - Replaced repeated full-function sweeps in `bce_validate_global_invariants` with per-global dirty-dependency tracking (cutting `bce_validate_global_invariants` samples `-51.6%`: `351` → `170`).
+  - Added contract-verified `K_IDX=0` hot byte scanners (`strutil.k` + `cg_frames.k`, SMT-verified in `selfhost.k`).
+- **Native Backend Wave 3 Custom `format(out, x)` Hooks (`src/k/compiler/mc_lower.k`, `test/diff_backends.py`)**:
+  - Lowered user-defined `format(out, x)` hooks on `--backend=native` across ARM64 (macOS + Linux) and x86_64 (Linux + Windows), unlocking `samples/08_bignum.k` byte-for-byte with C11 and expanding `diff_backends.py` to **42/42** sections across all 5 backends.
+
+### `stdlib/http/cookie.k` Aliasing Fix, Zero-TLS `K_GL`, $O(N)$ Claims & Native Wave 2 Parity
+
+- **210/210 Standalone Stdlib Formal Verification (`stdlib/http/cookie.k`, `test/stdlib/stdlib_wave4_http_metrics_xml.k`)**:
+  - Fixed a §5.1 aliasing bug in `get_request_cookie()`, enabling **210/210** standalone `stdlib/**/*.k` modules to pass `k verify --solver builtin --no-cache` with 0 errors.
+- **Zero-TLS `K_GL` Codegen & Raw-Thread Safety (`src/k/compiler/cg_{state,body,emit}.k`)**:
+  - Separated `g_cg_has_thread_globals` from `g_cg_usesthreads` so single-globals programs (including `k` itself and `ffi::thread_spawn_raw` callers) emit `K_GL = (&k_globals_main)`, eliminating 100% of `_tlv_get_addr` calls (`279` → `0`) and fixing `k_gl == NULL` UB on raw foreign threads.
+- **$O(N)$ `k claims` Formatting, Dirty-Caller BCE & $O(1)$ Const Lookup (`src/k/compiler/{ast,bce,bce_domain}.k`, `src/k/verify_native.k`)**:
+  - Replaced $O(N^2)$ scans in `comp_format_claims` with per-file span buckets and SMT-verified open-addressing deduplication (`bce_claim_hash_slot`, `~50×` faster claims formatting), added dirty-caller worklist propagation to `bce_compute_effects`, and added $O(1)$ cached module-level const lookup (`vn_const_hash_slot`).
+- **Native Backend Wave 2 Parity (`src/k/compiler/{mc_isa,mc_lower}.k`, `test/diff_backends.py`)**:
+  - Fixed ARM64 `mi_{and,or,xor}_imm` lowering, failed closed on unsupported `&<T>` relative refs, fixed positional struct/variant inits, and added elementwise struct ops, nested quoted string `print`, `.==`/`index_of`/`bytes_of`, `F(...)` block params, enum multi-dispatch, inline bit/float intrinsics, and `stdlib/math.k` `libm` mapping — unlocking `01_tour.k`, `06_functions.k`, `11_maze.k`, `19_vm.k`, and `20_life.k` (`diff_backends.py` **41/41**).
 
 ### Compiler/Verifier 2.1×–3.9× Additional Speedup, `k build --split-c` Parallel Builds, Native Parity & Runtime Sync
 
