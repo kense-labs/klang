@@ -165,6 +165,32 @@ fn main() {
 """
 
 
+GROW_HEADER = "\n".join(
+    f"static _Thread_local int64_t g_slot_{i} = {100 + i};" for i in range(16)
+) + "\nstatic int64_t grow_check(void) {\n" + (
+    "    int64_t *ptrs[16];\n"
+    + "\n".join(f"    ptrs[{i}] = &g_slot_{i};" for i in range(16))
+    + "\n    int64_t sum = 0;\n"
+    + "\n".join(f"    if (ptrs[{i}] != &g_slot_{i}) return -1;\n    sum += *ptrs[{i}];" for i in range(16))
+    + "\n    return sum;\n}\n"
+)
+
+GROW_PROGRAM = """
+extern fn grow_check() -> i64;
+thread_fn grow_worker() {
+    assert(grow_check() == 1720);
+}
+fn main() {
+    assert(grow_check() == 1720);
+    let a = thread_spawn(grow_worker);
+    let b = thread_spawn(grow_worker);
+    thread_wait(a);
+    thread_wait(b);
+    print(grow_check());
+}
+"""
+
+
 def check(exe):
     with tempfile.TemporaryDirectory(prefix="k-tls-") as tmp:
         root = Path(tmp)
@@ -191,6 +217,7 @@ def check(exe):
         for level in ("-O0", "-O2"):
             run(level, EARLY_HEADER, early, "joined\n42\n")
             run(level, HEADER, PROGRAM, "22\n")
+            run(level, GROW_HEADER, GROW_PROGRAM, "1720\n")
             run(level, FOREIGN_HEADER, FOREIGN_PROGRAM, "40\n42\n40\n42\n40\n")
             run(level, FINALIZER, CALLBACK, "returning\n42\n")
             run(level, FINALIZER, CALLBACK.replace('print("returning");', 'exit(9);'), "42\n", 9)

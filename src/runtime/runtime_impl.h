@@ -2014,10 +2014,7 @@ static void k_raw_register_cleanup(void (*cleanup)(void)) {
     r = (k_raw_dtor_rec *)malloc(sizeof(*r));
     if (!r) k_panic("cannot allocate foreign thread cleanup");
     r->fn = cleanup;
-    if (!FlsSetValue(idx, r)) {
-        free(r);
-        k_panic("cannot register foreign thread cleanup");
-    }
+    if (!FlsSetValue(idx, r)) k_panic("cannot register foreign thread cleanup");
 }
 #else
 static pthread_mutex_t k_raw_init_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -2044,10 +2041,7 @@ static void k_raw_register_cleanup(void (*cleanup)(void)) {
     r = (k_raw_dtor_rec *)malloc(sizeof(*r));
     if (!r) k_panic("cannot allocate foreign thread cleanup");
     r->fn = cleanup;
-    if (pthread_setspecific(k_raw_tls_key, r)) {
-        free(r);
-        k_panic("cannot register foreign thread cleanup");
-    }
+    if (pthread_setspecific(k_raw_tls_key, r)) k_panic("cannot register foreign thread cleanup");
 }
 #endif
 

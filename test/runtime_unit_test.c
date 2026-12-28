@@ -862,6 +862,11 @@ static void panic_too_many_regions(void) {
     (void)k_reserve_region(&s2);
 }
 static void panic_thr_neg_arg(void) { (void)k_thread_start(dummy_run, dummy_release, dummy_worker, NULL, -1, 1); }
+static void panic_qput_neg_size(void) {
+    k_queue q = NULL;
+    k_qinit(&q);
+    (void)k_qput(&q, "", -1);
+}
 static void panic_thr_args_oom(void) {
     int x = 1;
     k_rt_fi_tag = "rt.thr.args_oom";
@@ -954,6 +959,7 @@ static void test_runtime_extra_seams(void) {
     expect_child_exit(panic_mprotect_fail, "panic_mprotect_fail");
     expect_child_exit(panic_too_many_regions, "panic_too_many_regions");
     expect_child_exit(panic_thr_neg_arg, "panic_thr_neg_arg");
+    expect_child_exit(panic_qput_neg_size, "panic_qput_neg_size");
     expect_child_exit(panic_thr_args_oom, "panic_thr_args_oom");
     expect_child_exit(panic_thr_create_fail, "panic_thr_create_fail");
     expect_child_exit(panic_rt_stop_running, "panic_rt_stop_running");

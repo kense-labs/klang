@@ -51,8 +51,7 @@ static size_t k_jit_ptr_hash(const void *key) {
 
 static void k_jit_tbl_grow(void) {
     size_t ncap = k_jit_tbl_cap ? (k_jit_tbl_cap * 2) : 16;
-    if (ncap < k_jit_tbl_cap || ncap > SIZE_MAX / sizeof(*k_jit_tbl))
-        k_panic("out of memory growing JIT TLS table");
+    if (ncap < k_jit_tbl_cap || ncap > SIZE_MAX / sizeof(*k_jit_tbl)) k_panic("out of memory growing JIT TLS table");
     k_jit_binding **ntbl = (k_jit_binding **)calloc(ncap, sizeof(*ntbl));
     if (!ntbl) k_panic("out of memory growing JIT TLS table");
     size_t mask = ncap - 1;
@@ -83,9 +82,7 @@ static void *k_jit_storage(const void *key, size_t size, size_t align, int initi
         }
     }
     size_t hdr = offsetof(k_jit_binding, storage);
-    if (!align || (align & (align - 1)) || align > SIZE_MAX - hdr ||
-        size > SIZE_MAX - hdr - align)
-        k_panic("invalid JIT TLS layout");
+    if (!align || (align & (align - 1)) || align > SIZE_MAX - hdr || size > SIZE_MAX - hdr - align) k_panic("invalid JIT TLS layout");
     k_jit_binding *b = (k_jit_binding *)malloc(hdr + size + align - 1);
     if (!b) k_panic("out of memory allocating JIT TLS");
     b->data = (void *)(((uintptr_t)b->storage + align - 1) & ~(uintptr_t)(align - 1));
@@ -251,10 +248,7 @@ static uint64_t k_jit_spawn_raw(uint64_t fn, uint64_t arg) {
     k_jit_enter_foreign();
     uint64_t handle = k_ffi_thread_spawn_raw((uint64_t)(uintptr_t)k_jit_raw_entry,
                                              (uint64_t)(uintptr_t)job);
-    if (!handle) {
-        free(job);
-        k_jit_leave_foreign();
-    }
+    if (!handle) { free(job); k_jit_leave_foreign(); }
     return handle;
 }
 
