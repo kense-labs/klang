@@ -104,6 +104,7 @@ jobs:
           K_HOME: ${{ github.workspace }}/build-cov/k_home
           K_INSTRUMENT_RUNTIME_DIR: ${{ github.workspace }}/src/runtime
           K_CC: clang
+          CXXFLAGS: ${{ runner.os == 'Windows' && '-D_ALLOW_COMPILER_AND_STL_VERSION_MISMATCH' || '' }}
           PYTHONPATH: ${{ github.workspace }}/scripts:${{ github.workspace }}/test
         run: |
           export LLVM_PROFILE_FILE="$(python3 -c 'from pathlib import Path; print(Path("build-cov/prof").resolve() / "py-%p-%m.profraw")')"

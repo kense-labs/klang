@@ -140,9 +140,9 @@ static K_NORETURN void k_jit_exit(int code) {
 
 static void k_jit_on_error(void) {
     if (!k_jit_bt_hook) return;
-#if defined(__GNUC__) || defined(__clang__)
-    k_jit_bt_hook(__builtin_frame_address(0), __builtin_return_address(0));
-#elif defined(_MSC_VER)
+#if defined(_MSC_VER) && defined(_WIN64) && (defined(_M_X64) || defined(_M_ARM64))
+    /* Windows x64/ARM64 ABI (both cl.exe and clang-cl) unwinds via .pdata
+       rather than chained RBP/X29 frames across the host -> JIT boundary. */
     CONTEXT ctx;
     RtlCaptureContext(&ctx);
 # if defined(_M_ARM64)
@@ -170,7 +170,7 @@ static void k_jit_on_error(void) {
         if (unwound && pc > 4) pc -= 4;
         k_jit_bt_hook((void *)(uintptr_t)ctx.Fp, (void *)pc);
     }
-# elif defined(_M_X64)
+# else
     {
         HMODULE self_mod = NULL;
         DWORD64 self_base = 0;
@@ -195,9 +195,11 @@ static void k_jit_on_error(void) {
         if (unwound && ip > 1) ip -= 1;
         k_jit_bt_hook((void *)(uintptr_t)ctx.Rbp, (void *)ip);
     }
-# else
-    k_jit_bt_hook(NULL, NULL);
 # endif
+#elif defined(__GNUC__) || defined(__clang__)
+    k_jit_bt_hook(__builtin_frame_address(0), __builtin_return_address(0));
+#else
+    k_jit_bt_hook(NULL, NULL);
 #endif
 }
 

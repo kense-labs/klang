@@ -335,12 +335,14 @@ fn sh_build_link_argv(packed: const u8[:], out: u8[>..]&) {
             sh_build_push_arg(out, "-Wl,/NODEFAULTLIB:libucrt");
             sh_build_push_arg(out, "-Wl,/NODEFAULTLIB:libvcruntime");
         }
-        // Windows link.exe cannot consume Clang LTO bitcode.
-        let clang_lto = lto && !debug && sh_bytes_eq(packed[nm0..nm1], "clang");
-        if host_os == 2 && !wasi && has_lld && (coverage || inst_rt || clang_lto) {
+        // Windows link.exe cannot consume Clang LTO bitcode, and MinGW gcc
+        // expects GNU ld rather than lld-link flags or ld.lld rsp escaping.
+        let is_clang = sh_bytes_eq(packed[nm0..nm1], "clang");
+        let clang_lto = lto && !debug && is_clang;
+        if host_os == 2 && !wasi && is_clang && has_lld && (coverage || inst_rt || clang_lto) {
             sh_build_push_arg(out, "-fuse-ld=lld");
         }
-        if host_os == 2 && (coverage || inst_rt) && !wasi {
+        if host_os == 2 && is_clang && (coverage || inst_rt) && !wasi {
             sh_build_push_arg(out, "-Wl,/INCREMENTAL:NO");
         }
     }

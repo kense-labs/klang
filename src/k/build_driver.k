@@ -381,8 +381,9 @@ fn bd_link(tc: ShTc, tc_str: const u8[:], opts: ShBuildOpts, msgs_to_stderr: boo
            exe: const u8[:], builddir: const u8[:], logfile: const u8[:],
            extra_nul: const u8[:], natvis_path: const u8[:]) -> bool {
     var has_lld = false;
-    let clang_lto = opts.lto && !opts.debug && sh_bytes_eq(bd_tc_name(tc, tc_str), "clang");
-    if fs_is_win() && (opts.coverage || opts.instrument_runtime || clang_lto) &&
+    let is_clang = sh_bytes_eq(bd_tc_name(tc, tc_str), "clang");
+    let clang_lto = opts.lto && !opts.debug && is_clang;
+    if fs_is_win() && is_clang && (opts.coverage || opts.instrument_runtime || clang_lto) &&
        !opts.wasi && !sh_bytes_eq(bd_tc_style(tc, tc_str), "msvc") {
         var lp: u8[>..] = [];
         has_lld = fs_find_on_path("lld-link", lp);

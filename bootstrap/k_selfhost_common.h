@@ -53314,7 +53314,7 @@ static K_INLINE k_i64 bd_clamp_shard_jobs_g(k_i64 req_g, k_i64 cores_g, k_i64 ns
     if (!((uint8_t)((k_i64)((k_i64)(1)) <= (k_i64)(nshards_g)))) goto L1;
     if ((uint8_t)((k_i64)((k_i64)(nshards_g)) <= (k_i64)(64))) goto L0;
     L1:;
-    k_abort(K_E_ASSERT, k_file66, 1049);
+    k_abort(K_E_ASSERT, k_file66, 1050);
     L0:;
     if ((uint8_t)((k_i64)((k_i64)(cores_g)) < (k_i64)(1))) {
         c_g = 1;
@@ -53343,7 +53343,7 @@ static K_INLINE k_i64 bd_clamp_shard_jobs_g(k_i64 req_g, k_i64 cores_g, k_i64 ns
         t2 = result_g;
         return t2;
     }
-    K_UNREACHABLE(k_file66, 1048);
+    K_UNREACHABLE(k_file66, 1049);
     t3 = (k_i64){0};
     return t3;
 }
