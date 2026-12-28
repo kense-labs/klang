@@ -240,8 +240,6 @@ static K_TLS k_region *k_regions;
 static K_TLS volatile long k_nregions;
 /* Main thread's global stack region registry so foreign OS threads entering
    `export raw fn` callbacks can demand-commit global `k_gstk` pages on Windows. */
-static k_region *k_main_regions;
-static volatile long k_main_nregions;
 /* The registry's size: the thread program's region count, as the compiler
    worked it out, so a reservation past it is a compiler bug. */
 static K_TLS long k_regions_cap;
@@ -257,44 +255,53 @@ static K_TLS k_task_region *k_task_regions;
 static K_TLS k_task_region *k_task_region_pool;
 static K_TLS int k_task_region_pool_n;
 
-static k_region *k_main_regions_load(void) {
+typedef struct k_main_region_view {
+    k_region *ptr;
+    long n;
+} k_main_region_view;
+static k_main_region_view k_main_views[2];
+static volatile int k_main_view_idx;
+static k_main_region_view *k_main_view;
+
+static k_main_region_view *k_main_view_load(void) {
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    return __atomic_load_n(&k_main_regions, __ATOMIC_ACQUIRE);
+    return __atomic_load_n(&k_main_view, __ATOMIC_ACQUIRE);
 #elif defined(_MSC_VER)
-    k_region *p = *(k_region *volatile *)&k_main_regions;
+    k_main_region_view *p = *(k_main_region_view *volatile *)&k_main_view;
     long fence = 0;
     _InterlockedOr(&fence, 0);
     return p;
 #else
-    return k_main_regions;
+    k_main_region_view *p = *(k_main_region_view *volatile *)&k_main_view;
+# if defined(__TINYC__)
+    __asm__ __volatile__("" ::: "memory");
+# endif
+    return p;
 #endif
 }
 
-static long k_main_nregions_load(void) {
-#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    return __atomic_load_n(&k_main_nregions, __ATOMIC_ACQUIRE);
-#elif defined(_MSC_VER)
-    long n = *(volatile long *)&k_main_nregions;
-    long fence = 0;
-    _InterlockedOr(&fence, 0);
-    return n;
-#else
-    return k_main_nregions;
-#endif
+static k_region *k_main_regions_load(void) {
+    k_main_region_view *v = k_main_view_load();
+    return v ? v->ptr : NULL;
 }
 
 static void k_main_regions_store(k_region *p, long n) {
+    int next = (k_main_view_idx + 1) & 1;
+    k_main_views[next].ptr = p;
+    k_main_views[next].n = n;
+    k_main_view_idx = next;
+    k_main_region_view *v = p ? &k_main_views[next] : NULL;
 #if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
-    __atomic_store_n(&k_main_nregions, n, __ATOMIC_RELEASE);
-    __atomic_store_n(&k_main_regions, p, __ATOMIC_RELEASE);
+    __atomic_store_n(&k_main_view, v, __ATOMIC_RELEASE);
 #elif defined(_MSC_VER)
-    *(volatile long *)&k_main_nregions = n;
     long fence = 0;
     _InterlockedOr(&fence, 0);
-    *(k_region *volatile *)&k_main_regions = p;
+    *(k_main_region_view *volatile *)&k_main_view = v;
 #else
-    k_main_nregions = n;
-    k_main_regions = p;
+# if defined(__TINYC__)
+    __asm__ __volatile__("" ::: "memory");
+# endif
+    *(k_main_region_view *volatile *)&k_main_view = v;
 #endif
 }
 
@@ -307,9 +314,10 @@ static k_region *k_find_region(const void *at) {
         k_region *r = &entry->region;
         if ((uintptr_t)at - (uintptr_t)r->base < r->size) return r;
     }
-    k_region *mr = k_main_regions_load();
-    if (mr && k_regions != mr) {
-        long n = k_main_nregions_load();
+    k_main_region_view *mv = k_main_view_load();
+    if (mv && mv->ptr && k_regions != mv->ptr) {
+        k_region *mr = mv->ptr;
+        long n = mv->n;
         for (long i = 0; i < n; i++) {
             k_region *r = &mr[i];
             if (r->base && (uintptr_t)at - (uintptr_t)r->base < r->size) return r;

@@ -40,11 +40,14 @@ VARIABLES
     lastServedStrict,
     lastServedFFI,
     lastServedNR,
-    certState       \* Offline proof-certificate state: "none" | "valid" | "stale" | "tampered"
+    certState,      \* Offline proof-certificate state: "none" | "valid" | "stale" | "tampered"
+    lastBOk,        \* Last cross-check builtin verdict
+    lastZOk         \* Last cross-check z3 verdict
 
 vars == <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI,
           cache, lastCmd, lastVerdict, lastFromCache,
-          lastServedVer, lastServedStrict, lastServedFFI, lastServedNR, certState>>
+          lastServedVer, lastServedStrict, lastServedFFI, lastServedNR, certState,
+          lastBOk, lastZOk>>
 
 CacheKey(v, kept, st, ffi, nr) ==
     IF CacheKeyMode = "sound"
@@ -73,6 +76,8 @@ Init ==
     /\ lastServedFFI = FALSE
     /\ lastServedNR = FALSE
     /\ certState = "none"
+    /\ lastBOk = FALSE
+    /\ lastZOk = FALSE
 
 \* Edit source, strictness, checks, or FFI (clears previous command verdict until next run)
 EditProgram ==
@@ -87,7 +92,7 @@ EditProgram ==
     /\ lastVerdict' = "none"
     /\ lastFromCache' = FALSE
     /\ UNCHANGED <<noRestrict, failOnFFI, cache, lastCmd,
-                   lastServedVer, lastServedStrict, lastServedFFI, lastServedNR>>
+                   lastServedVer, lastServedStrict, lastServedFFI, lastServedNR, lastBOk, lastZOk>>
 
 ToggleFlags ==
     /\ \E nr \in BOOLEAN, fffi \in BOOLEAN :
@@ -96,7 +101,7 @@ ToggleFlags ==
     /\ lastVerdict' = "none"
     /\ lastFromCache' = FALSE
     /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, cache, lastCmd,
-                   lastServedVer, lastServedStrict, lastServedFFI, lastServedNR, certState>>
+                   lastServedVer, lastServedStrict, lastServedFFI, lastServedNR, certState, lastBOk, lastZOk>>
 
 \* Run `k build`: may hit cache ONLY if key matches; on miss, compile & verify
 RunBuild ==
@@ -128,7 +133,7 @@ RunBuild ==
                                                               ffi |-> hasFFI, nr |-> noRestrict]}
                ELSE /\ lastVerdict' = "fail"
                     /\ UNCHANGED <<cache, lastServedVer, lastServedStrict, lastServedFFI, lastServedNR>>
-    /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, certState>>
+    /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, certState, lastBOk, lastZOk>>
 
 \* Run `k claims` or `--native-fallback-report`: never uses or mutates executable cache
 RunClaims ==
@@ -139,14 +144,14 @@ RunClaims ==
     /\ lastServedStrict' = strictness
     /\ lastServedFFI' = hasFFI
     /\ lastServedNR' = noRestrict
-    /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache, certState>>
+    /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache, certState, lastBOk, lastZOk>>
 
 RunFallbackReport ==
     /\ lastCmd' = "fallback_report"
     /\ lastFromCache' = FALSE
     /\ lastVerdict' = "ok"
     /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache,
-                   lastServedVer, lastServedStrict, lastServedFFI, lastServedNR, certState>>
+                   lastServedVer, lastServedStrict, lastServedFFI, lastServedNR, certState, lastBOk, lastZOk>>
 
 \* Run `k verify --proof-cert`: issues tamper-evident certificate ONLY when all specs pass
 RunVerifyCert ==
@@ -162,7 +167,7 @@ RunVerifyCert ==
     /\ lastServedStrict' = strictness
     /\ lastServedFFI' = hasFFI
     /\ lastServedNR' = noRestrict
-    /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache>>
+    /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache, lastBOk, lastZOk>>
 
 \* Adversary tampers with an on-disk proof certificate JSON file
 TamperCert ==
@@ -171,7 +176,7 @@ TamperCert ==
     /\ lastVerdict' = "none"
     /\ lastFromCache' = FALSE
     /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache,
-                   lastCmd, lastServedVer, lastServedStrict, lastServedFFI, lastServedNR>>
+                   lastCmd, lastServedVer, lastServedStrict, lastServedFFI, lastServedNR, lastBOk, lastZOk>>
 
 \* Run `k verify --verify-cert <cert.json> <file.k>`: offline SHA-256 verification
 RunCheckCert ==
@@ -181,13 +186,16 @@ RunCheckCert ==
                       THEN "ok"
                       ELSE IF certState = "valid" THEN "ok" ELSE "fail"
     /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache,
-                   lastServedVer, lastServedStrict, lastServedFFI, lastServedNR, certState>>
+                   lastServedVer, lastServedStrict, lastServedFFI, lastServedNR, certState, lastBOk, lastZOk>>
+    \* Run `k verify --cross-check` below
 
 \* Run `k verify --cross-check`: differentially run builtin + z3 (fail closed on any disagreement)
 RunCrossCheck ==
     \E bOk \in BOOLEAN, zOk \in BOOLEAN :
         /\ lastCmd' = "cross_check"
         /\ lastFromCache' = FALSE
+        /\ lastBOk' = bOk
+        /\ lastZOk' = zOk
         /\ lastVerdict' = IF CacheKeyMode = "mutant_cross_check_accept_disagree"
                           THEN IF (bOk \/ zOk) THEN "ok" ELSE "fail"
                           ELSE IF (bOk /\ zOk /\ ClaimsPass(strictness, hasKeptCheck, hasFFI, failOnFFI)) THEN "ok" ELSE "fail"
@@ -195,7 +203,7 @@ RunCrossCheck ==
         /\ lastServedStrict' = strictness
         /\ lastServedFFI' = hasFFI
         /\ lastServedNR' = noRestrict
-        /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache, certState>>
+        /\ UNCHANGED <<srcVer, strictness, hasKeptCheck, hasFFI, noRestrict, failOnFFI, cache, certState, lastBOk, lastZOk>>
 
 Next ==
     \/ EditProgram
@@ -245,6 +253,8 @@ VerifyCertDetectsTampering ==
 
 CrossCheckDisagreementFailsClosed ==
     (lastCmd = "cross_check" /\ lastVerdict = "ok") =>
+        /\ lastBOk
+        /\ lastZOk
         /\ ClaimsPass(strictness, hasKeptCheck, hasFFI, failOnFFI)
         /\ ~lastFromCache
 

@@ -147,8 +147,9 @@ static void test_impl_tasks_threads(void) {
     /* k_find_region fallback to k_main_regions for foreign threads (Windows export raw VEH). */
     k_region *saved_regions = k_regions;
     long saved_nregions = k_nregions;
-    k_region *saved_main = k_main_regions;
-    long saved_main_n = k_main_nregions;
+    k_main_region_view *saved_mv = k_main_view_load();
+    k_region *saved_main = saved_mv ? saved_mv->ptr : NULL;
+    long saved_main_n = saved_mv ? saved_mv->n : 0;
     k_region main_reg;
     memset(&main_reg, 0, sizeof main_reg);
     main_reg.base = (uint8_t *)0x3000000;
@@ -156,14 +157,12 @@ static void test_impl_tasks_threads(void) {
     main_reg.size = 12288;
     k_regions = NULL;
     k_nregions = 0;
-    k_main_regions = &main_reg;
-    k_main_nregions = 1;
+    k_main_regions_store(&main_reg, 1);
     chk(k_find_region((void *)(uintptr_t)(0x3000000 + 4096)) == &main_reg, "find_region foreign thread fallback");
     chk(k_find_region((void *)(uintptr_t)(0x3000000 + 16384)) == NULL, "find_region foreign thread miss");
     k_regions = saved_regions;
     k_nregions = saved_nregions;
-    k_main_regions = saved_main;
-    k_main_nregions = saved_main_n;
+    k_main_regions_store(saved_main, saved_main_n);
 
     /* runtime_impl.h L2071: k_fmt_quoted with '\t' */
     uint8_t qbuf[64];
@@ -1581,6 +1580,15 @@ static DWORD WINAPI win_close_handle_later(LPVOID arg) {
 }
 
 static HANDLE WINAPI win_fake_create_event_null(void) { return NULL; }
+static int WINAPI win_fake_connect_wouldblock(k_ws_socket s, const void *addr, int len) {
+    (void)s; (void)addr; (void)len;
+    return -1;
+}
+static int WINAPI win_fake_getlasterror_wouldblock(void) { return K_WSA_EWOULDBLOCK; }
+static int WINAPI win_fake_event_select_noop(k_ws_socket s, HANDLE ev, long mask) {
+    (void)s; (void)ev; (void)mask;
+    return 0;
+}
 static k_ws_close_event_fn g_real_close_event_fn = NULL;
 static k_win_net_connect_task *g_win_cancel_conn = NULL;
 static BOOL WINAPI win_cancelling_close_event(HANDLE ev) {
@@ -2094,11 +2102,27 @@ static void test_runtime_win32(void) {
         chk(ar == -1, "win connect refused task");
         cfr->finish(cfr->frame, K_TASK_SUCCEEDED, true);
 
-        uint64_t ctto = k_net_connect_tcp_task_open(sl_of("10.255.255.1"), 81, 5);
-        k_os_foreign_task *cfto = (k_os_foreign_task *)(uintptr_t)ctto;
-        while (cfto->poll(cfto->frame, &ar) == K_TASK_POLL_PENDING) k_os_sleep_ms(2);
-        chk(ar == -1, "win connect timeout task");
-        cfto->finish(cfto->frame, K_TASK_SUCCEEDED, true);
+        /* Exercise the WSAEWOULDBLOCK -> WAIT_TIMEOUT path deterministically
+           without relying on an unroutable IP (VPN/TUN adapters may accept it). */
+        {
+            k_ws_connect_fn saved_conn = g_ws.connect_fn;
+            k_ws_getlasterror_fn saved_err = g_ws.getlasterror_fn;
+            k_ws_event_select_fn saved_sel = g_ws.wsa_event_select_fn;
+            g_ws.connect_fn = win_fake_connect_wouldblock;
+            g_ws.getlasterror_fn = win_fake_getlasterror_wouldblock;
+            g_ws.wsa_event_select_fn = win_fake_event_select_noop;
+            ULONGLONG t0 = GetTickCount64();
+            uint64_t ctto = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), port, 25);
+            k_os_foreign_task *cfto = (k_os_foreign_task *)(uintptr_t)ctto;
+            ar = 0;
+            while (cfto->poll(cfto->frame, &ar) == K_TASK_POLL_PENDING) k_os_sleep_ms(2);
+            ULONGLONG elapsed = GetTickCount64() - t0;
+            cfto->finish(cfto->frame, K_TASK_SUCCEEDED, true);
+            g_ws.connect_fn = saved_conn;
+            g_ws.getlasterror_fn = saved_err;
+            g_ws.wsa_event_select_fn = saved_sel;
+            chk(ar == -1 && elapsed >= 15, "win connect timeout task");
+        }
 
         uint64_t ctu = k_net_connect_tcp_task_open(sl_of("127.0.0.1"), port, 500);
         k_os_foreign_task *cfu = (k_os_foreign_task *)(uintptr_t)ctu;
@@ -5082,29 +5106,20 @@ static void test_runtime_cov100(void) {
 
             const char *cert_pem =
                 "-----BEGIN CERTIFICATE-----\n"
-                "MIICRDCCAeqgAwIBAgIJAMer+Bx+/tmuMAoGCCqGSM49BAMCMBQxEjAQBgNVBAMM\n"
-                "CWxvY2FsaG9zdDAgFw0yNjEyMTUwODM3NTNaGA8yMTA5MDIwMzA4Mzc1M1owFDES\n"
-                "MBAGA1UEAwwJbG9jYWxob3N0MIIBSzCCAQMGByqGSM49AgEwgfcCAQEwLAYHKoZI\n"
-                "zj0BAQIhAP////8AAAABAAAAAAAAAAAAAAAA////////////////MFsEIP////8A\n"
-                "AAABAAAAAAAAAAAAAAAA///////////////8BCBaxjXYqjqT57PrvVV2mIa8ZR0G\n"
-                "sMxTsPY7zjw+J9JgSwMVAMSdNgiG5wSTamZ44ROdJreBn36QBEEEaxfR8uEsQkf4\n"
-                "vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7L\n"
-                "tkBoN79R9QIhAP////8AAAAA//////////+85vqtpxeehPO5ysL8YyVRAgEBA0IA\n"
-                "BIEUGDBtoDSnKcmPohFEaSbWpYW5HCUsoIdRiOfFfeNKIgrKF9etwz3Y5f1UDEsb\n"
-                "rD3HZWblWN4UpdlL8Qe01YOjLzAtMBoGA1UdEQQTMBGHBH8AAAGCCWxvY2FsaG9z\n"
-                "dDAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0gAMEUCIQCIazYyU2DQ/pMf\n"
-                "GeelNvBp42sm6TCGLie3wMHBJFa9jgIgNrSEgzH9R4AK9qieXro+U8Iz77yKfUBP\n"
-                "B1kDXzfDoq0=\n-----END CERTIFICATE-----\n";
+                "MIIBejCCASCgAwIBAgIUbJBxF2ukyVtK+YC5SlUE+9fd6jAwCgYIKoZIzj0EAwIw\n"
+                "FDESMBAGA1UEAwwJbG9jYWxob3N0MCAXDTIwMDEwMTAwMDAwMFoYDzIxMDkwMjAz\n"
+                "MDgzNzUzWjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggqhkjO\n"
+                "PQMBBwNCAASBFBgwbaA0pynJj6IRRGkm1qWFuRwlLKCHUYjnxX3jSiIKyhfXrcM9\n"
+                "2OX9VAxLG6w9x2Vm5VjeFKXZS/EHtNWDo04wTDAdBgNVHQ4EFgQU4qOiIk2bgz0V\n"
+                "Mm2svSX245oe4w8wGgYDVR0RBBMwEYcEfwAAAYIJbG9jYWxob3N0MA8GA1UdEwEB\n"
+                "/wQFMAMBAf8wCgYIKoZIzj0EAwIDSAAwRQIhAN3Iw8gIPfqgErgM1LiRddxqQp10\n"
+                "1x5RwRwqec1nsFGPAiArfvDs9+tCY54RcqsNqs3L+bdw3oTPApPuF9zSQupnSQ==\n"
+                "-----END CERTIFICATE-----\n";
             const char *key_pem =
                 "-----BEGIN PRIVATE KEY-----\n"
-                "MIIBeQIBADCCAQMGByqGSM49AgEwgfcCAQEwLAYHKoZIzj0BAQIhAP////8AAAAB\n"
-                "AAAAAAAAAAAAAAAA////////////////MFsEIP////8AAAABAAAAAAAAAAAAAAAA\n"
-                "///////////////8BCBaxjXYqjqT57PrvVV2mIa8ZR0GsMxTsPY7zjw+J9JgSwMV\n"
-                "AMSdNgiG5wSTamZ44ROdJreBn36QBEEEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg\n"
-                "9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9QIhAP////8A\n"
-                "AAAA//////////+85vqtpxeehPO5ysL8YyVRAgEBBG0wawIBAQQgvYE+j5RhIGTn\n"
-                "rhq9Udz2an/Cgud+qi+x4bakrwuK1eGhRANCAASBFBgwbaA0pynJj6IRRGkm1qWF\n"
-                "uRwlLKCHUYjnxX3jSiIKyhfXrcM92OX9VAxLG6w9x2Vm5VjeFKXZS/EHtNWD\n"
+                "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgvYE+j5RhIGTnrhq9\n"
+                "Udz2an/Cgud+qi+x4bakrwuK1eGhRANCAASBFBgwbaA0pynJj6IRRGkm1qWFuRwl\n"
+                "LKCHUYjnxX3jSiIKyhfXrcM92OX9VAxLG6w9x2Vm5VjeFKXZS/EHtNWD\n"
                 "-----END PRIVATE KEY-----\n";
             char cfn[128], kfn[128];
             snprintf(cfn, sizeof cfn, "/tmp/k_cov100_cert_%d.pem", (int)getpid());

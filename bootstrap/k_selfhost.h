@@ -1080,6 +1080,7 @@ typedef struct { k_i64 *data; int64_t len; } sl_i64;
 typedef struct { uint8_t *data; int64_t len; } sl_b;
 
 typedef struct VsmtCtx_g VsmtCtx_g;
+typedef k_u64 *r_u64 K_ALIGN1;
 struct VsmtCtx_g {
     r_u32 fn_id_g;
     r_u32 sp_id_g;
@@ -1090,7 +1091,9 @@ struct VsmtCtx_g {
     r_b in_broadcast_g;
     r_b has_ovf_g;
     r_b has_loop_vc_g;
+    r_b bv_shadow_locked_g;
     r_b ok_g;
+    r_u64 bv_shadow_mask_g;
     r_i32 loop_depth_g;
     r_i64 next_qid_g;
     r_i64 next_lv_g;
@@ -1159,6 +1162,7 @@ struct VsmtCtx_g {
     k_rref tmp_buf_g;
     k_rref ovf_buf_g;
     k_rref decls_buf_g;
+    k_rref bv_decls_buf_g;
     k_rref exit_buf_g;
     k_rref loop_vc_buf_g;
 };
@@ -1981,7 +1985,6 @@ struct LexErr_g {
 
 typedef struct { uint8_t e[24]; } a24_u8;
 
-typedef k_u64 *r_u64 K_ALIGN1;
 typedef struct AstNsAlias_g AstNsAlias_g;
 struct AstNsAlias_g {
     AstSpan_g name_g;

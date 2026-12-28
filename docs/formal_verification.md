@@ -329,6 +329,26 @@ Stage 2 (`v0.9.3`) extends K's zero-dependency builtin prover and toolchain with
 
 - **`prove(P) by(compute);`** (`S-040`): Deterministic bounded closed-term evaluator (4,096 steps / 64 recursion depth, zero SMT overhead) for recursive `spec fn` computations, constant tables, and concrete arithmetic identities — respecting `opaque`/`reveal` boundaries and failing closed on symbolic terms.
 - **`prove(P) by(bit_vector);`** (`S-041`): Isolated pure-K bit-vector prover (`vn_prove_bit_vector`: exact 1-bit-slice truth-table up to 6 vars/64-bit, exhaustive 8/16-bit verification, 128-trial falsifier, and sound BV algebraic rules) with an isolated `(set-logic QF_BV)` sub-query under `--solver z3` — proving XOR/shift/mask/De Morgan identities without polluting the main LIA context.
+  Integer comparisons widen each operand to a common width using its own
+  signedness. For example, `x != -1` is false when `x: i8` holds `-1`.
+  Nested equality and inequality compare complete values, including bits
+  above the low bit. Both the builtin and Z3 bit-vector provers require
+  partial operations on reachable evaluation paths (respecting `&&`, `||`,
+  and single-expression `if` branches) to stay inside their verification
+  domain: nonzero divisor, no signed `MIN / -1` or `MIN % -1`, and shift
+  counts strictly within `0 <= n < width` at the shift operand's own width
+  (even though the runtime masks shift counts). Signed `%` uses Euclidean
+  modulo, and domain validity is conjoined with the goal rather than assumed
+  so unreachable branches stay provable without vacuous proofs. Main SMT
+  queries emit `int2bv`/`bv2int`, using lazy `(_ BitVec W)` parameter shadows
+  (`(= p_i (bv2int k_bv_p_i))`) and direct `(_ bvN W)` literals for
+  compatibility with Z3 4.8+ as well as Z3 5.x. Main provers (`builtin`
+  and `z3`) and `by(compute)` align `%` with Euclidean modulo, enforce
+  partial-operation domain checks inside `proof fn` and BV algebraic rules,
+  and validate solver `(error ...)` / `K_WITNESS` verdicts fail-closed.
+  The `builtin-v10` and `k-vsmt-v4` cache keys (with solver-version digest,
+  SHA-256 integrity checks, and atomic writes) force rechecking proofs from
+  earlier versions.
 - **Specification-only `Seq<T>` & `Map<K, V>`** (`S-042`): Pure mathematical sequences and total/domain-tracked maps (`seq_empty`, `seq_len`, `seq_get`, `seq_push`, `seq_set`, `seq_pop`, `map_empty`, `map_contains`, `map_get`, `map_put`, `map_remove`) valid only in `spec fn`, `proof fn`, `ghost`, and contracts (compile-time rejected in runtime code) with McCarthy read-over-write & extensional equality.
 - **UFCS `spec fn view(...)` refinement**: Write `state.view()` and `step(state).view()` directly in `requires`/`ensures` to connect concrete runtime data structures (`collections.ringbuf`, `storage.kv_store`, `storage.btree_page`, `collections.lru_k`, `net.pool_mgr`) to abstract mathematical models.
 - **`k verify --profile` & `k lsp` verification badges**: Per-obligation `elapsed_us`, DNF `cubes`, `vars`, `fm_rows`, `quant_insts`, descending hotspot ranking, and `>= 50ms` slow-proof warnings (text + `--json` `summary.profile`), paired with `k lsp` hover signatures and `claims:` CodeLens badges for `proof fn`, `opaque spec fn`, `broadcast proof fn`, `spec fn`, and `Seq`/`Map` builtins.

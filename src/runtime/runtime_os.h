@@ -4609,36 +4609,41 @@ K_API int64_t k_os_chan_capacity(uint64_t id) {
     return cap;
 }
 
-K_API int32_t k_os_chan_try_send(uint64_t id, sl_u8 data) {
-    if (data.len < 0) return -1;
+static int32_t k_os_chan_try_send_owned(uint64_t id, uint8_t *owned, int64_t len) {
+    if (len < 0) { free(owned); return -1; }
     k_os_chan *ch = k_os_chan_lookup_ref(id);
-    if (!ch) return -1;
+    if (!ch) { free(owned); return -1; }
     k_os_task_waker wake = { NULL, NULL };
     int32_t status = 1;
     K_CHAN_LOCK(&ch->mu);
-    if (ch->closed || (ch->max_chunk > 0 && data.len > ch->max_chunk)) {
+    if (ch->closed || (ch->max_chunk > 0 && len > ch->max_chunk)) {
         status = -1;
     } else if (ch->count >= ch->cap) {
         status = 0;
     } else {
-        uint8_t *copy = NULL;
-        if (data.len > 0) {
-            copy = (uint8_t *)malloc((size_t)data.len);
-            if (!copy) status = -1;
-            else memcpy(copy, data.data, (size_t)data.len);
-        }
-        if (status == 1) {
-            int64_t tail = (ch->head + ch->count) % ch->cap;
-            ch->ring[tail].data = copy;
-            ch->ring[tail].len = data.len;
-            ch->count++;
-            k_os_chan_pop_waiter(ch, &ch->recv_head, &ch->recv_tail, &wake);
-        }
+        int64_t tail = (ch->head + ch->count) % ch->cap;
+        ch->ring[tail].data = owned;
+        ch->ring[tail].len = len;
+        ch->count++;
+        k_os_chan_pop_waiter(ch, &ch->recv_head, &ch->recv_tail, &wake);
+        owned = NULL;
     }
     K_CHAN_UNLOCK(&ch->mu);
+    free(owned);
     if (wake.signal) k_os_chan_fire_wakers(ch, &wake, 1);
     k_os_chan_unref(ch);
     return status;
+}
+
+K_API int32_t k_os_chan_try_send(uint64_t id, sl_u8 data) {
+    if (data.len < 0) return -1;
+    uint8_t *copy = NULL;
+    if (data.len > 0) {
+        copy = (uint8_t *)malloc((size_t)data.len);
+        if (!copy) return -1;
+        memcpy(copy, data.data, (size_t)data.len);
+    }
+    return k_os_chan_try_send_owned(id, copy, data.len);
 }
 
 K_API int32_t k_os_chan_try_recv(uint64_t id, k_rref out) {
@@ -11352,10 +11357,7 @@ K_API void k_cb_bridge_release(uint64_t id) {
 K_API int32_t k_cb_bridge_post(uint64_t id, int32_t tag, const void *data, int64_t len) {
     if (!id || len < 0 || len > 1048572) return -1;
     if (len > 0 && !data) return -1;
-    uint8_t stack_buf[1024];
-    uint8_t *buf = (len + 4 <= (int64_t)sizeof(stack_buf))
-                       ? stack_buf
-                       : (uint8_t *)malloc((size_t)(len + 4));
+    uint8_t *buf = (uint8_t *)malloc((size_t)(len + 4));
     if (!buf) return -1;
     uint32_t utag = (uint32_t)tag;
     buf[0] = (uint8_t)(utag & 0xFFu);
@@ -11363,10 +11365,7 @@ K_API int32_t k_cb_bridge_post(uint64_t id, int32_t tag, const void *data, int64
     buf[2] = (uint8_t)((utag >> 16) & 0xFFu);
     buf[3] = (uint8_t)((utag >> 24) & 0xFFu);
     if (len > 0) memcpy(buf + 4, data, (size_t)len);
-    sl_u8 sl = { buf, len + 4 };
-    int32_t rc = k_os_chan_try_send(id, sl);
-    if (buf != stack_buf) free(buf);
-    return rc;
+    return k_os_chan_try_send_owned(id, buf, len + 4);
 }
 
 K_API int32_t k_cb_bridge_try_recv(uint64_t id, int32_t *out_tag, k_rref out) {
@@ -13099,9 +13098,15 @@ typedef struct {
 } k_gz_bw;
 
 static void k_gz_bw_grow(k_gz_bw *bw, size_t extra) {
-    if (bw->oom || bw->len + extra <= bw->cap) return;
-    size_t nc = bw->cap ? bw->cap * 2 : 4096;
-    while (nc < bw->len + extra) nc *= 2;
+    if (bw->oom) return;
+    if (extra > SIZE_MAX - bw->len) { bw->oom = 1; return; }
+    size_t need = bw->len + extra;
+    if (need <= bw->cap) return;
+    size_t nc = bw->cap ? bw->cap : 4096;
+    while (nc < need) {
+        if (nc > SIZE_MAX / 2) { nc = need; break; }
+        nc *= 2;
+    }
     uint8_t *nb = (uint8_t *)realloc(bw->data, nc);
     if (!nb) { bw->oom = 1; return; }
     bw->data = nb; bw->cap = nc;
@@ -13491,7 +13496,7 @@ K_API uint8_t k_gzip_compress(sl_u8 src, int32_t level, k_rref out) {
         size_t pos = 0, blk_start = 0, ntoks = 0;
         while (pos < len) {
             size_t best_len = 0, best_dist = 0;
-            if (pos + 3 <= len) {
+            if (pos + 3 <= len && pos <= (size_t)INT32_MAX) {
                 uint32_t h = k_gz_hash3(p + pos);
                 int32_t cand = head[h];
                 prev[pos & 32767u] = cand;
@@ -14286,8 +14291,48 @@ typedef struct {
     void *ssl;
     int fd;
     int is_server;
+    uint8_t shared_ctx;
     char err_msg[256];
 } k_tls_conn;
+
+static void *g_k_tls_default_client_ctx = NULL;
+
+static void *k_tls_get_default_client_ctx(void) {
+    pthread_mutex_lock(&g_k_tls_mu);
+    void *ctx = g_k_tls_default_client_ctx;
+    pthread_mutex_unlock(&g_k_tls_mu);
+    if (ctx) return ctx;
+    ctx = g_k_tls.SSL_CTX_new(g_k_tls.TLS_client_method());
+    if (!ctx) return NULL;
+    if (g_k_tls.SSL_CTX_ctrl) {
+        g_k_tls.SSL_CTX_ctrl(ctx, 123 /* SSL_CTRL_SET_MIN_PROTO_VERSION */, 0x0303, NULL);
+        g_k_tls.SSL_CTX_ctrl(ctx, 33  /* SSL_CTRL_MODE */, 3 /* PARTIAL_WRITE|ACCEPT_MOVING_WRITE_BUFFER */, NULL);
+    }
+    if (g_k_tls.SSL_CTX_set_default_verify_paths)
+        g_k_tls.SSL_CTX_set_default_verify_paths(ctx);
+    static const char *sys_cas[] = {
+        "/etc/ssl/cert.pem",
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+        NULL
+    };
+    for (int i = 0; sys_cas[i]; i++) {
+        if (access(sys_cas[i], R_OK) == 0 && g_k_tls.SSL_CTX_load_verify_locations) {
+            if (g_k_tls.SSL_CTX_load_verify_locations(ctx, sys_cas[i], NULL) == 1) break;
+        }
+    }
+    if (g_k_tls.SSL_CTX_set_verify) g_k_tls.SSL_CTX_set_verify(ctx, 1 /* SSL_VERIFY_PEER */, NULL);
+    pthread_mutex_lock(&g_k_tls_mu);
+    if (g_k_tls_default_client_ctx) {
+        void *cached = g_k_tls_default_client_ctx;
+        pthread_mutex_unlock(&g_k_tls_mu);
+        g_k_tls.SSL_CTX_free(ctx);
+        return cached;
+    }
+    g_k_tls_default_client_ctx = ctx;
+    pthread_mutex_unlock(&g_k_tls_mu);
+    return ctx;
+}
 
 static void k_tls_capture_err(k_tls_conn *tc, const char *fallback) {
     if (g_k_tls.ERR_get_error && g_k_tls.ERR_error_string_n) {
@@ -14305,63 +14350,54 @@ K_API uint64_t k_tls_client_open(int64_t sock_h, sl_u8 server_name, sl_u8 ca_fil
     if (sock_h <= 0 || !k_tls_ensure_loaded()) return 0;
     int fd = (int)(sock_h - 1);
     if (g_k_tls.ERR_clear_error) g_k_tls.ERR_clear_error();
-    void *ctx = g_k_tls.SSL_CTX_new(g_k_tls.TLS_client_method());
-    if (!ctx) return 0;
-    /* Enforce minimum TLS 1.2 (0x0303) and non-blocking partial/moving write buffers. */
-    if (g_k_tls.SSL_CTX_ctrl) {
-        g_k_tls.SSL_CTX_ctrl(ctx, 123 /* SSL_CTRL_SET_MIN_PROTO_VERSION */, 0x0303, NULL);
-        g_k_tls.SSL_CTX_ctrl(ctx, 33  /* SSL_CTRL_MODE */, 3 /* PARTIAL_WRITE|ACCEPT_MOVING_WRITE_BUFFER */, NULL);
-    }
-    if (verify_peer) {
-        char ca_buf[K_OS_PATH_MAX];
-        int ca_loaded = 0;
-        if (ca_file.len > 0) {
-            if (!k_os_cstr(ca_file, ca_buf, sizeof ca_buf)) { g_k_tls.SSL_CTX_free(ctx); return 0; }
-            ca_loaded = (g_k_tls.SSL_CTX_load_verify_locations &&
-                         g_k_tls.SSL_CTX_load_verify_locations(ctx, ca_buf, NULL) == 1);
-            if (!ca_loaded) { g_k_tls.SSL_CTX_free(ctx); return 0; }
-        } else {
-            const char *env_ca = getenv("SSL_CERT_FILE");
-            if (env_ca && env_ca[0]) {
+    void *ctx = NULL;
+    uint8_t shared_ctx = 0;
+    const char *env_ca = getenv("SSL_CERT_FILE");
+    int use_cached = (verify_peer && ca_file.len == 0 && cert_file.len == 0 &&
+                      key_file.len == 0 && (!env_ca || !env_ca[0]));
+    if (use_cached) {
+        ctx = k_tls_get_default_client_ctx();
+        if (!ctx) return 0;
+        shared_ctx = 1;
+    } else {
+        ctx = g_k_tls.SSL_CTX_new(g_k_tls.TLS_client_method());
+        if (!ctx) return 0;
+        /* Enforce minimum TLS 1.2 (0x0303) and non-blocking partial/moving write buffers. */
+        if (g_k_tls.SSL_CTX_ctrl) {
+            g_k_tls.SSL_CTX_ctrl(ctx, 123 /* SSL_CTRL_SET_MIN_PROTO_VERSION */, 0x0303, NULL);
+            g_k_tls.SSL_CTX_ctrl(ctx, 33  /* SSL_CTRL_MODE */, 3 /* PARTIAL_WRITE|ACCEPT_MOVING_WRITE_BUFFER */, NULL);
+        }
+        if (verify_peer) {
+            char ca_buf[K_OS_PATH_MAX];
+            int ca_loaded = 0;
+            if (ca_file.len > 0) {
+                if (!k_os_cstr(ca_file, ca_buf, sizeof ca_buf)) { g_k_tls.SSL_CTX_free(ctx); return 0; }
+                ca_loaded = (g_k_tls.SSL_CTX_load_verify_locations &&
+                             g_k_tls.SSL_CTX_load_verify_locations(ctx, ca_buf, NULL) == 1);
+                if (!ca_loaded) { g_k_tls.SSL_CTX_free(ctx); return 0; }
+            } else if (env_ca && env_ca[0]) {
                 ca_loaded = (g_k_tls.SSL_CTX_load_verify_locations &&
                              g_k_tls.SSL_CTX_load_verify_locations(ctx, env_ca, NULL) == 1);
                 if (!ca_loaded) { g_k_tls.SSL_CTX_free(ctx); return 0; }
-            } else {
-                if (g_k_tls.SSL_CTX_set_default_verify_paths)
-                    g_k_tls.SSL_CTX_set_default_verify_paths(ctx);
-                static const char *sys_cas[] = {
-                    "/etc/ssl/cert.pem",
-                    "/etc/ssl/certs/ca-certificates.crt",
-                    "/etc/pki/tls/certs/ca-bundle.crt",
-                    NULL
-                };
-                for (int i = 0; sys_cas[i]; i++) {
-                    if (access(sys_cas[i], R_OK) == 0 && g_k_tls.SSL_CTX_load_verify_locations) {
-                        if (g_k_tls.SSL_CTX_load_verify_locations(ctx, sys_cas[i], NULL) == 1) {
-                            ca_loaded = 1;
-                            break;
-                        }
-                    }
-                }
             }
+            if (g_k_tls.SSL_CTX_set_verify) g_k_tls.SSL_CTX_set_verify(ctx, 1 /* SSL_VERIFY_PEER */, NULL);
+        } else {
+            if (g_k_tls.SSL_CTX_set_verify) g_k_tls.SSL_CTX_set_verify(ctx, 0 /* SSL_VERIFY_NONE */, NULL);
         }
-        if (g_k_tls.SSL_CTX_set_verify) g_k_tls.SSL_CTX_set_verify(ctx, 1 /* SSL_VERIFY_PEER */, NULL);
-    } else {
-        if (g_k_tls.SSL_CTX_set_verify) g_k_tls.SSL_CTX_set_verify(ctx, 0 /* SSL_VERIFY_NONE */, NULL);
-    }
-    if (cert_file.len > 0 && key_file.len > 0) {
-        char cf[K_OS_PATH_MAX], kf[K_OS_PATH_MAX];
-        if (!k_os_cstr(cert_file, cf, sizeof cf) || !k_os_cstr(key_file, kf, sizeof kf) ||
-            !g_k_tls.SSL_CTX_use_certificate_chain_file || !g_k_tls.SSL_CTX_use_PrivateKey_file ||
-            g_k_tls.SSL_CTX_use_certificate_chain_file(ctx, cf) != 1 ||
-            g_k_tls.SSL_CTX_use_PrivateKey_file(ctx, kf, 1 /* SSL_FILETYPE_PEM */) != 1 ||
-            (g_k_tls.SSL_CTX_check_private_key && g_k_tls.SSL_CTX_check_private_key(ctx) != 1)) {
-            g_k_tls.SSL_CTX_free(ctx);
-            return 0;
+        if (cert_file.len > 0 && key_file.len > 0) {
+            char cf[K_OS_PATH_MAX], kf[K_OS_PATH_MAX];
+            if (!k_os_cstr(cert_file, cf, sizeof cf) || !k_os_cstr(key_file, kf, sizeof kf) ||
+                !g_k_tls.SSL_CTX_use_certificate_chain_file || !g_k_tls.SSL_CTX_use_PrivateKey_file ||
+                g_k_tls.SSL_CTX_use_certificate_chain_file(ctx, cf) != 1 ||
+                g_k_tls.SSL_CTX_use_PrivateKey_file(ctx, kf, 1 /* SSL_FILETYPE_PEM */) != 1 ||
+                (g_k_tls.SSL_CTX_check_private_key && g_k_tls.SSL_CTX_check_private_key(ctx) != 1)) {
+                g_k_tls.SSL_CTX_free(ctx);
+                return 0;
+            }
         }
     }
     void *ssl = g_k_tls.SSL_new(ctx);
-    if (!ssl) { g_k_tls.SSL_CTX_free(ctx); return 0; }
+    if (!ssl) { if (!shared_ctx) g_k_tls.SSL_CTX_free(ctx); return 0; }
     char host[512];
     if (server_name.len > 0 && k_os_cstr(server_name, host, sizeof host) && host[0]) {
         struct in_addr in4; struct in6_addr in6;
@@ -14375,7 +14411,7 @@ K_API uint64_t k_tls_client_open(int64_t sock_h, sl_u8 server_name, sl_u8 ca_fil
                 int v_ok = is_ip
                     ? (g_k_tls.X509_VERIFY_PARAM_set1_ip_asc && g_k_tls.X509_VERIFY_PARAM_set1_ip_asc(param, host) == 1)
                     : (g_k_tls.X509_VERIFY_PARAM_set1_host && g_k_tls.X509_VERIFY_PARAM_set1_host(param, host, strlen(host)) == 1);
-                if (!v_ok) { g_k_tls.SSL_free(ssl); g_k_tls.SSL_CTX_free(ctx); return 0; }
+                if (!v_ok) { g_k_tls.SSL_free(ssl); if (!shared_ctx) g_k_tls.SSL_CTX_free(ctx); return 0; }
             }
         }
     }
@@ -14383,12 +14419,12 @@ K_API uint64_t k_tls_client_open(int64_t sock_h, sl_u8 server_name, sl_u8 ca_fil
     if (fl >= 0) fcntl(fd, F_SETFL, fl | O_NONBLOCK);
     if (k_rt_fi("rt.os.tls_set_fd_fail") || g_k_tls.SSL_set_fd(ssl, fd) != 1) {
         g_k_tls.SSL_free(ssl);
-        g_k_tls.SSL_CTX_free(ctx);
+        if (!shared_ctx) g_k_tls.SSL_CTX_free(ctx);
         return 0;
     }
     k_tls_conn *tc = (k_tls_conn *)calloc(1, sizeof(k_tls_conn));
-    if (!tc) { g_k_tls.SSL_free(ssl); g_k_tls.SSL_CTX_free(ctx); return 0; }
-    tc->ctx = ctx; tc->ssl = ssl; tc->fd = fd; tc->is_server = 0;
+    if (!tc) { g_k_tls.SSL_free(ssl); if (!shared_ctx) g_k_tls.SSL_CTX_free(ctx); return 0; }
+    tc->ctx = ctx; tc->ssl = ssl; tc->fd = fd; tc->is_server = 0; tc->shared_ctx = shared_ctx;
     return (uint64_t)(uintptr_t)tc;
 }
 
@@ -14507,7 +14543,7 @@ K_API void k_tls_close(uint64_t h, uint8_t abortive) {
     k_tls_conn *tc = (k_tls_conn *)(uintptr_t)h;
     if (!abortive && tc->ssl) g_k_tls.SSL_shutdown(tc->ssl);
     if (tc->ssl) g_k_tls.SSL_free(tc->ssl);
-    if (tc->ctx) g_k_tls.SSL_CTX_free(tc->ctx);
+    if (tc->ctx && !tc->shared_ctx) g_k_tls.SSL_CTX_free(tc->ctx);
     free(tc);
 }
 
@@ -14600,19 +14636,31 @@ static struct sigaction k_prof_prev_act;
 static void k_prof_sig_handler(int sig) {
     (void)sig;
     if (!k_prof_active) return;
-    int idx = (int)k_prof_count;
-    if (idx >= K_PROF_MAX_SAMPLES) return;
-#ifdef K_HAVE_EXECINFO
-    void *frames[K_PROF_MAX_DEPTH];
-    int n = backtrace(frames, K_PROF_MAX_DEPTH);
-    if (n > K_PROF_MAX_DEPTH) n = K_PROF_MAX_DEPTH;
-    for (int i = 0; i < n; i++) k_prof_pcs[idx][i] = (uintptr_t)frames[i];
-    k_prof_depths[idx] = n > 0 ? n : 0;
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
+    int idx = (int)__atomic_fetch_add(&k_prof_count, 1, __ATOMIC_RELAXED);
 #else
-    k_prof_pcs[idx][0] = (uintptr_t)&k_prof_sig_handler;
-    k_prof_depths[idx] = 1;
-#endif
+    int idx = (int)k_prof_count;
     k_prof_count = idx + 1;
+#endif
+    if (idx < 0 || idx >= K_PROF_MAX_SAMPLES) return;
+    int n = 0;
+#if (defined(__GNUC__) || defined(__clang__)) && !defined(__TINYC__)
+    /* Async-signal-safe frame-pointer walk (avoids backtrace() dyld/malloc locks). */
+    k_prof_pcs[idx][n++] = (uintptr_t)__builtin_return_address(0);
+    uintptr_t fp = (uintptr_t)__builtin_frame_address(0);
+    while (n < K_PROF_MAX_DEPTH && fp >= 0x1000u && (fp & 7u) == 0u) {
+        uintptr_t *frame = (uintptr_t *)fp;
+        uintptr_t next_fp = frame[0];
+        uintptr_t ret_pc = frame[1];
+        if (!ret_pc) break;
+        k_prof_pcs[idx][n++] = ret_pc;
+        if (next_fp <= fp || (next_fp - fp) > (1u << 20)) break;
+        fp = next_fp;
+    }
+#else
+    k_prof_pcs[idx][n++] = (uintptr_t)&k_prof_sig_handler;
+#endif
+    k_prof_depths[idx] = n;
 }
 
 K_API uint8_t k_prof_start(int32_t hz) {
@@ -15301,8 +15349,11 @@ typedef struct {
 
 static int k_win_buf_reserve(uint8_t **buf, size_t *cap, size_t need) {
     if (need <= *cap) return 1;
-    size_t ncap = *cap ? *cap * 2 : 16384;
-    while (ncap < need) ncap *= 2;
+    size_t ncap = *cap ? *cap : 16384;
+    while (ncap < need) {
+        if (ncap > SIZE_MAX / 2) { ncap = need; break; }
+        ncap *= 2;
+    }
     uint8_t *nb = (uint8_t *)realloc(*buf, ncap);
     if (!nb) return 0;
     *buf = nb;
@@ -15316,6 +15367,7 @@ static int k_win_tls_queue_out(k_win_tls_conn *tc, const void *data, size_t len)
         tc->enc_out_off = 0;
         tc->enc_out_len = 0;
     }
+    if (len > SIZE_MAX - tc->enc_out_len) return 0;
     if (!k_win_buf_reserve(&tc->enc_out, &tc->enc_out_cap, tc->enc_out_len + len)) return 0;
     memcpy(tc->enc_out + tc->enc_out_len, data, len);
     tc->enc_out_len += len;

@@ -6469,7 +6469,9 @@ fn cg_merge_specs() {
         if group[u] < 0 || kept[group[u] as i64] == (u as i32) {
             cg_mg_rewrite(g_cg_code[st.begin..st.end], group[..], kept[..], merged);
         }
-        g_cg_unit_ends.push(merged.len);
+        if g_cg_unit_ends.len == 0 || merged.len > g_cg_unit_ends[g_cg_unit_ends.len - 1] {
+            g_cg_unit_ends.push(merged.len);
+        }
         p = st.end;
         u += 1;
     }

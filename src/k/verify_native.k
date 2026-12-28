@@ -220,6 +220,17 @@ fn i128_mod_trunc(a: I128, b: I128) -> bool, I128 {
     return true, i128_norm(a.neg, rh, rl);
 }
 
+// Euclidean modulo (`0 <= r < |b|`), matching `docs/k_spec.md` and K runtime `%`.
+fn i128_mod_euclid(a: I128, b: I128) -> bool, I128 {
+    if i128_is_zero(b) { return false, I128 {}; }
+    let _, _, rh, rl = i128_divmod_u(a.hi, a.lo, b.hi, b.lo);
+    let r = i128_norm(a.neg, rh, rl);
+    if r.neg && !i128_is_zero(r) {
+        return i128_add(r, i128_abs(b));
+    }
+    return true, r;
+}
+
 fn i128_append(out: u8[>..]&, v: I128) {
     if i128_is_zero(v) { out.push('0'); return; }
     if v.neg { out.push('-'); }
@@ -509,10 +520,16 @@ fn vn_struct_flt_fields_bounded(fn_id: u32, pname: const u8[:], st_id: u32) -> b
     var f_hi:     bool[8] = [false; 8];
     var pos:      i64     = 0;
     var fi:       u32     = 0;
-    while fi < st.fields_len && pos < 8 {
+    while fi < st.fields_len {
         let fl = g_ast_fields[(st.fields_off + fi) as i64];
         if !fl.is_pad {
-            if fl.type_id != NO_ID && fl.type_id < g_ast_types.len && g_ast_types[fl.type_id as i64].kind == TY_FLT {
+            let is_flt = fl.type_id != NO_ID && fl.type_id < g_ast_types.len && g_ast_types[fl.type_id as i64].kind == TY_FLT;
+            if pos >= 8 {
+                if is_flt { return false; }
+                fi += 1;
+                continue;
+            }
+            if is_flt {
                 f_is_flt[pos] = true;
                 let fnm = ast_str(fl.name);
                 var has_lo = false;
@@ -860,8 +877,9 @@ fn vn_add_var(ctx: VnCtx&, vi: VnVarInfo) -> u32 {
 }
 
 fn vn_in_spec_fn(ctx: const VnCtx&) -> bool {
-    return ctx.fn_id != NO_ID && ctx.fn_id < g_ast_fns.len &&
-           (g_ast_fns[ctx.fn_id as i64].flags & FNF_SPEC) != 0;
+    if ctx.fn_id == NO_ID || ctx.fn_id >= g_ast_fns.len { return false; }
+    let f = g_ast_fns[ctx.fn_id as i64];
+    return (f.flags & FNF_SPEC) != 0 && (f.flags2 & FNF2_PROOF) == 0;
 }
 
 fn vn_add_ovf(ctx: VnCtx&, cond_id: u32) {
@@ -1281,8 +1299,8 @@ recursive fn vn_spec_expr_ty(fn_id: u32, sp_id: u32, nid: u32) -> u32 {
     if n.kind == NK_UNARY && n.op == TK_BITNOT ||
        n.kind == NK_BINARY && (n.op == TK_BITAND || n.op == TK_BITOR || n.op == TK_XOR ||
                                n.op == TK_SHL || n.op == TK_SHR) {
-        return vn_spec_expr_ty(fn_id, sp_id, n.a);
-    }
+           return vn_spec_expr_ty(fn_id, sp_id, n.a);
+       }
     if n.kind == NK_DOT && ast_span_eq_str(n.text, "len") {
         return g_tc_prim_ints[IS_I64 as i64];
     }
@@ -1516,7 +1534,7 @@ recursive fn vn_eval_const_ast(nid: u32, depth: i32) -> bool, bool, I128 {
         if n.op == TK_MINUS { let ok_r, r = i128_sub(v1, v2); return ok_r, false, r; }
         if n.op == TK_MUL { let ok_r, r = i128_mul(v1, v2); return ok_r, false, r; }
         if n.op == TK_DIV { let ok_r, r = i128_div_trunc(v1, v2); return ok_r, false, r; }
-        if n.op == TK_MOD { let ok_r, r = i128_mod_trunc(v1, v2); return ok_r, false, r; }
+        if n.op == TK_MOD { let ok_r, r = i128_mod_euclid(v1, v2); return ok_r, false, r; }
         return false, false, i128_zero();
     }
     if n.kind == NK_IDENT {
@@ -2002,6 +2020,42 @@ recursive fn vn_collect_direct_callees(nid: u32, out: u32[>..]&) {
         let fd = g_ast_fors[n.b as i64];
         vn_collect_direct_callees(fd.iter, out);
         vn_collect_direct_callees(fd.body, out);
+        var ii: u32 = 0;
+        while ii < fd.invs_len {
+            vn_collect_direct_callees(g_ast_node_ids[(fd.invs_off + ii) as i64], out);
+            ii += 1;
+        }
+        return;
+    }
+    if k == NK_WHILE {
+        vn_collect_direct_callees(n.a, out);
+        vn_collect_direct_callees(n.b, out);
+        vn_collect_direct_callees(n.c, out);
+        let ioff, ilen = ast_while_invs(nid);
+        var ii: u32 = 0;
+        while ii < ilen {
+            vn_collect_direct_callees(g_ast_node_ids[(ioff + ii) as i64], out);
+            ii += 1;
+        }
+        return;
+    }
+    if k == NK_ARRAYLIT && (n.flags & NF_FLAG1) == 0 {
+        if (n.flags & NF_FLAG0) != 0 {
+            vn_collect_direct_callees(n.a, out);
+        } else {
+            var ei: u32 = 0;
+            while ei < n.b {
+                vn_collect_direct_callees(g_ast_node_ids[(n.a + ei) as i64], out);
+                ei += 1;
+            }
+        }
+        return;
+    }
+    if k == NK_PROVE_BY {
+        vn_collect_direct_callees(n.a, out);
+        if (n.flags & (NF_FLAG0 | NF_FLAG1)) == 0 {
+            vn_collect_direct_callees(n.b, out);
+        }
         return;
     }
     if k == NK_MATCHEXPR {
@@ -2017,19 +2071,24 @@ recursive fn vn_collect_direct_callees(nid: u32, out: u32[>..]&) {
         while ii < sl.inits_len { vn_collect_direct_callees(g_ast_inits[(sl.inits_off + ii) as i64].val, out); ii += 1; }
         return;
     }
-    if k == NK_UNARY || k == NK_ASCAST || k == NK_DOT || k == NK_INCDEC {
+    if k == NK_LOOPEXPR || k == NK_EARLYBLOCK || k == NK_DEFER || k == NK_UNARY || k == NK_ASCAST || k == NK_DOT || k == NK_INCDEC || k == NK_TRY_PROP || k == NK_FAIL {
         vn_collect_direct_callees(n.a, out);
         return;
     }
-    if k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_WHILE || k == NK_RANGEEXPR {
+    if k == NK_BINARY || k == NK_ASSIGN || k == NK_INDEX || k == NK_RANGEEXPR {
         vn_collect_direct_callees(n.a, out);
         vn_collect_direct_callees(n.b, out);
         return;
     }
-    if k == NK_IFEXPR {
+    if k == NK_IFEXPR || k == NK_SLICEEXPR || k == NK_QUANT {
         vn_collect_direct_callees(n.a, out);
         vn_collect_direct_callees(n.b, out);
         vn_collect_direct_callees(n.c, out);
+        return;
+    }
+    if k == NK_FUNVAL && n.b < g_ast_fns.len {
+        let fn_body = g_ast_fns[n.b as i64].body;
+        if fn_body != NO_ID { vn_collect_direct_callees(fn_body, out); }
     }
 }
 
@@ -3908,7 +3967,7 @@ recursive fn vn_eval_compute_expr(nid: u32, var_vids: u32[>..]&, var_vals: I128[
         }
         if op == TK_MOD {
             if i128_is_zero(rv) { return false, false, i128_zero(); }
-            let ok, r = i128_mod_trunc(lv, rv); return ok, false, r;
+            let ok, r = i128_mod_euclid(lv, rv); return ok, false, r;
         }
         if op == TK_BITAND || op == TK_BITOR || op == TK_XOR || op == TK_SHL || op == TK_SHR {
             let lu: u64 = if lv.neg { 0 - lv.lo } else { lv.lo };
@@ -4112,10 +4171,49 @@ fn vn_bv_type_width(tid: u32) -> bool, u8, bool {
     return false, 0, false;
 }
 
-fn vn_bv_mask(bits: u8) -> u64 {
+// A comparison returns bool. Its operands still need their common integer
+// width before either equality or ordering can inspect the bit patterns.
+fn vn_bv_common_width(a: u8, b: u8) -> u8
+    requires 1 <= a && a <= 64 && 1 <= b && b <= 64
+    ensures covers: result >= a && result >= b
+    ensures minimal: result == a || result == b
+{
+    return if a >= b { a } else { b };
+}
+
+pure fn vn_bv_mask(bits: u8) -> u64 {
     if bits >= 64 { return 0xFFFFFFFFFFFFFFFF; }
     if bits == 0 { return 0; }
     return ((1 as u64) << bits) - 1;
+}
+
+pure fn vn_bv_sign_bit(bits: u8) -> u64
+    requires bits == 8 || bits == 16 || bits == 32 || bits == 64
+    ensures nonzero: result != 0
+{
+    if bits == 8 { return 0x80; }
+    if bits == 16 { return 0x8000; }
+    if bits == 32 { return 0x80000000; }
+    return 0x8000000000000000;
+}
+
+pure fn vn_bv_shift_count_valid(raw: u64, target_w: u8) -> bool
+    requires 1 <= target_w && target_w <= 64
+    ensures in_range: result == (raw < target_w)
+{
+    return raw < target_w;
+}
+
+pure fn vn_bv_div_valid(esg: bool, ew: u8, lu: u64, ru: u64) -> bool
+    requires ew == 8 || ew == 16 || ew == 32 || ew == 64
+    ensures nonzero: !result || ru > 0
+{
+    if ru == 0 { return false; }
+    if !esg { return true; }
+    let mask = vn_bv_mask(ew);
+    let sbit = vn_bv_sign_bit(ew);
+    if ru == mask && lu == sbit { return false; }
+    return true;
 }
 
 fn vn_bv_sext(v: u64, bits: u8) -> i64 {
@@ -4127,8 +4225,24 @@ fn vn_bv_sext(v: u64, bits: u8) -> i64 {
     return mv as i64;
 }
 
-recursive fn vn_collect_bv_vars(nid: u32, vids: u32[>..]&, widths: u8[>..]&, signeds: u8[>..]&,
+// Unwrap single-expression blocks (such as `if cond { expr } else { expr }` branches).
+fn vn_bv_unwrap_expr(nid: u32) -> u32 {
+    var cur = nid;
+    var steps: i64 = 0;
+    while steps < 16 && cur != NO_ID && cur < g_ast_nodes.len &&
+          g_ast_nodes[cur as i64].kind == NK_BLOCK &&
+          g_ast_nodes[cur as i64].b == 0 && g_ast_nodes[cur as i64].c != NO_ID
+        invariant steps >= 0 && steps <= 16
+    {
+        cur = g_ast_nodes[cur as i64].c;
+        steps += 1;
+    }
+    return cur;
+}
+
+recursive fn vn_collect_bv_vars(nid0: u32, vids: u32[>..]&, widths: u8[>..]&, signeds: u8[>..]&,
                                 pure_bitwise: bool&, ok: bool&) {
+    let nid = vn_bv_unwrap_expr(nid0);
     if !ok || nid == NO_ID || nid >= g_ast_nodes.len { return; }
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
@@ -4226,8 +4340,9 @@ recursive fn vn_eval_bv_slice(nid: u32, vids: const u32[:], bit_assign: u32, bit
         if n.op == TK_BITAND || n.op == TK_ANDAND { return true, vl & vr; }
         if n.op == TK_BITOR || n.op == TK_OROR { return true, vl | vr; }
         if n.op == TK_XOR { return true, vl ^ vr; }
-        if n.op == TK_EQ { return true, if vl == vr { 1 } else { 0 }; }
-        if n.op == TK_NEQ { return true, if vl != vr { 1 } else { 0 }; }
+        // Nested equality reduces a whole word to one boolean. Only the
+        // outer equality in vn_prove_bv_bitslice may be split across bits.
+        // Fall back to whole-value evaluation for nested comparisons.
     }
     return false, 0;
 }
@@ -4268,7 +4383,9 @@ recursive fn vn_prove_bv_bitslice(nid: u32, vids: const u32[:], widths: const u8
     return 3;
 }
 
-recursive fn vn_eval_bv_concrete(nid: u32, vids: const u32[:], vals: const u64[:]) -> bool, bool, u64, u8, bool {
+recursive fn vn_eval_bv_concrete(nid0: u32, vids: const u32[:], vals: const u64[:],
+                                 dom_err: bool&) -> bool, bool, u64, u8, bool {
+    let nid = vn_bv_unwrap_expr(nid0);
     if nid == NO_ID || nid >= g_ast_nodes.len { return false, false, 0, 0, false; }
     let n = g_ast_nodes[nid as i64];
     let k = n.kind;
@@ -4302,7 +4419,7 @@ recursive fn vn_eval_bv_concrete(nid: u32, vids: const u32[:], vals: const u64[:
         return false, false, 0, 0, false;
     }
     if k == NK_UNARY {
-        let ok_a, ab, av, aw, asg = vn_eval_bv_concrete(n.a, vids, vals);
+        let ok_a, ab, av, aw, asg = vn_eval_bv_concrete(n.a, vids, vals, dom_err);
         if !ok_a { return false, false, 0, 0, false; }
         if n.op == TK_NOT { return ab, true, if av == 0 { 1 } else { 0 }, 1, false; }
         if ab { return false, false, 0, 0, false; }
@@ -4312,7 +4429,7 @@ recursive fn vn_eval_bv_concrete(nid: u32, vids: const u32[:], vals: const u64[:
         return false, false, 0, 0, false;
     }
     if k == NK_ASCAST {
-        let ok_a, ab, av, aw, asg = vn_eval_bv_concrete(n.a, vids, vals);
+        let ok_a, ab, av, aw, asg = vn_eval_bv_concrete(n.a, vids, vals, dom_err);
         if !ok_a { return false, false, 0, 0, false; }
         let ok_w, dw, dsg = vn_bv_type_width(vn_cast_dst_ty(nid));
         if !ok_w || dw == 1 { return false, false, 0, 0, false; }
@@ -4320,33 +4437,55 @@ recursive fn vn_eval_bv_concrete(nid: u32, vids: const u32[:], vals: const u64[:
         return true, false, extended & vn_bv_mask(dw), dw, dsg;
     }
     if k == NK_IFEXPR {
-        let ok_c, cb, cv, _, _ = vn_eval_bv_concrete(n.a, vids, vals);
+        let ok_c, cb, cv, _, _ = vn_eval_bv_concrete(n.a, vids, vals, dom_err);
         if !ok_c || !cb { return false, false, 0, 0, false; }
-        return vn_eval_bv_concrete(if cv != 0 { n.b } else { n.c }, vids, vals);
+        return vn_eval_bv_concrete(if cv != 0 { n.b } else { n.c }, vids, vals, dom_err);
     }
     if k == NK_BINARY {
         let op = n.op;
         if op == TK_ANDAND || op == TK_OROR {
-            let ok_l, lb, lv, _, _ = vn_eval_bv_concrete(n.a, vids, vals);
+            let ok_l, lb, lv, _, _ = vn_eval_bv_concrete(n.a, vids, vals, dom_err);
             if !ok_l || !lb { return false, false, 0, 0, false; }
             if op == TK_ANDAND && lv == 0 { return true, true, 0, 1, false; }
             if op == TK_OROR && lv != 0 { return true, true, 1, 1, false; }
-            let ok_r, rb, rv, _, _ = vn_eval_bv_concrete(n.b, vids, vals);
+            let ok_r, rb, rv, _, _ = vn_eval_bv_concrete(n.b, vids, vals, dom_err);
             if !ok_r || !rb { return false, false, 0, 0, false; }
             return true, true, if rv != 0 { 1 } else { 0 }, 1, false;
         }
-        let ok_l, lb, lv, lw, lsg = vn_eval_bv_concrete(n.a, vids, vals);
-        let ok_r, rb, rv, rw, rsg = vn_eval_bv_concrete(n.b, vids, vals);
-        if !ok_l || !ok_r || lb != rb { return false, false, 0, 0, false; }
-        if op == TK_EQ { return true, true, if lv == rv { 1 } else { 0 }, 1, false; }
-        if op == TK_NEQ { return true, true, if lv != rv { 1 } else { 0 }, 1, false; }
-        if lb { return false, false, 0, 0, false; }
+        let ok_l, lb, lv, lw, lsg = vn_eval_bv_concrete(n.a, vids, vals, dom_err);
+        if !ok_l { return false, false, 0, 0, false; }
+        let ok_r, rb, rv, rw, rsg = vn_eval_bv_concrete(n.b, vids, vals, dom_err);
+        if !ok_r || lb != rb { return false, false, 0, 0, false; }
         let ok_tw, tw, tsg = vn_bv_type_width(vn_node_ty(nid));
-        let ew: u8 = if ok_tw && tw > 1 { tw } else if lw >= rw { lw } else { rw };
+        if op == TK_SHL || op == TK_SHR {
+            if lb { return false, false, 0, 0, false; }
+            let sw: u8 = if ok_tw && tw > 1 { tw } else { lw };
+            let ssg = if ok_tw && tw > 1 { tsg } else { lsg };
+            if sw < 2 || sw > 64 { return false, false, 0, 0, false; }
+            let sm = vn_bv_mask(sw);
+            let sl = if lsg && sw > lw { (vn_bv_sext(lv, lw) as u64) & sm } else { lv & sm };
+            let full_rv = rv & vn_bv_mask(rw);
+            if !vn_bv_shift_count_valid(full_rv, sw) {
+                dom_err = true;
+                return false, false, 0, 0, false;
+            }
+            if op == TK_SHL {
+                return true, false, (sl << (full_rv as u32)) & sm, sw, ssg;
+            }
+            if ssg {
+                let ls = vn_bv_sext(sl, sw);
+                return true, false, ((ls >> (full_rv as u32)) as u64) & sm, sw, ssg;
+            }
+            return true, false, (sl >> (full_rv as u32)) & sm, sw, ssg;
+        }
+        let ew: u8 = if ok_tw && tw > 1 { tw } else { vn_bv_common_width(lw, rw) };
         let esg = if ok_tw && tw > 1 { tsg } else { lsg || rsg };
         let m = vn_bv_mask(ew);
         let lu = if lsg && ew > lw { (vn_bv_sext(lv, lw) as u64) & m } else { lv & m };
         let ru = if rsg && ew > rw { (vn_bv_sext(rv, rw) as u64) & m } else { rv & m };
+        if op == TK_EQ { return true, true, if lu == ru { 1 } else { 0 }, 1, false; }
+        if op == TK_NEQ { return true, true, if lu != ru { 1 } else { 0 }, 1, false; }
+        if lb || ew < 2 || ew > 64 { return false, false, 0, 0, false; }
         if op == TK_LT || op == TK_LTEQ || op == TK_GT || op == TK_GTEQ {
             var res_b = false;
             if esg {
@@ -4365,36 +4504,30 @@ recursive fn vn_eval_bv_concrete(nid: u32, vids: const u32[:], vals: const u64[:
         if op == TK_MINUS { return true, false, (lu - ru) & m, ew, esg; }
         if op == TK_MUL { return true, false, (lu * ru) & m, ew, esg; }
         if op == TK_DIV {
-            if ru == 0 { return false, false, 0, 0, false; }
+            if ew != 8 && ew != 16 && ew != 32 && ew != 64 { return false, false, 0, 0, false; }
+            if !vn_bv_div_valid(esg, ew, lu, ru) {
+                dom_err = true;
+                return false, false, 0, 0, false;
+            }
             if esg {
                 let ls = vn_bv_sext(lu, ew);
                 let rs = vn_bv_sext(ru, ew);
-                if rs == -1 && lu == ((1 as u64) << (ew - 1)) { return false, false, 0, 0, false; }
                 return true, false, ((ls / rs) as u64) & m, ew, esg;
             }
             return true, false, (lu / ru) & m, ew, esg;
         }
         if op == TK_MOD {
-            if ru == 0 { return false, false, 0, 0, false; }
+            if ew != 8 && ew != 16 && ew != 32 && ew != 64 { return false, false, 0, 0, false; }
+            if !vn_bv_div_valid(esg, ew, lu, ru) {
+                dom_err = true;
+                return false, false, 0, 0, false;
+            }
             if esg {
                 let ls = vn_bv_sext(lu, ew);
                 let rs = vn_bv_sext(ru, ew);
-                if rs == -1 && lu == ((1 as u64) << (ew - 1)) { return false, false, 0, 0, false; }
                 return true, false, ((ls % rs) as u64) & m, ew, esg;
             }
             return true, false, (lu % ru) & m, ew, esg;
-        }
-        if op == TK_SHL {
-            if ru >= ew { return false, false, 0, 0, false; }
-            return true, false, (lu << (ru as u32)) & m, ew, esg;
-        }
-        if op == TK_SHR {
-            if ru >= ew { return false, false, 0, 0, false; }
-            if esg {
-                let ls = vn_bv_sext(lu, ew);
-                return true, false, ((ls >> (ru as u32)) as u64) & m, ew, esg;
-            }
-            return true, false, (lu >> (ru as u32)) & m, ew, esg;
         }
     }
     return false, false, 0, 0, false;
@@ -4419,8 +4552,33 @@ fn vn_bv_same_ident(a: u32, b: u32) -> bool {
     return g_tc_nsym[a as i64] != NO_ID && g_tc_nsym[a as i64] == g_tc_nsym[b as i64];
 }
 
+// Conservatively verify that no partial div/mod/out-of-range shift hides inside an algebraic rule match.
+recursive fn vn_bv_expr_always_total(nid0: u32) -> bool {
+    let nid = vn_bv_unwrap_expr(nid0);
+    if nid == NO_ID || nid >= g_ast_nodes.len { return false; }
+    let n = g_ast_nodes[nid as i64];
+    let k = n.kind;
+    if k == NK_IDENT || k == NK_INTLIT || k == NK_BOOLLIT { return true; }
+    if k == NK_UNARY || k == NK_ASCAST { return vn_bv_expr_always_total(n.a); }
+    if k == NK_IFEXPR {
+        return vn_bv_expr_always_total(n.a) && vn_bv_expr_always_total(n.b) && vn_bv_expr_always_total(n.c);
+    }
+    if k == NK_BINARY {
+        if n.op == TK_DIV || n.op == TK_MOD { return false; }
+        if n.op == TK_SHL || n.op == TK_SHR {
+            let ok_w, wt, _ = vn_bv_type_width(vn_node_ty(n.a));
+            let ok_s, sv = vn_bv_const_u64(n.b);
+            if !ok_w || !ok_s || sv >= wt { return false; }
+            return vn_bv_expr_always_total(n.a);
+        }
+        return vn_bv_expr_always_total(n.a) && vn_bv_expr_always_total(n.b);
+    }
+    return false;
+}
+
 recursive fn vn_prove_bv_algebraic(nid: u32) -> bool {
     if nid == NO_ID || nid >= g_ast_nodes.len { return false; }
+    if !vn_bv_expr_always_total(nid) { return false; }
     let n = g_ast_nodes[nid as i64];
     if n.kind != NK_BINARY { return false; }
     let op = n.op;
@@ -4530,7 +4688,9 @@ fn vn_prove_bit_vector(cond_nid: u32) -> u8 {
 
     if vids.len == 0 {
         var empty_v: u64[>..] = [];
-        let ok_e, is_b, v, _, _ = vn_eval_bv_concrete(cond_nid, vids[..], empty_v[..]);
+        var dom_err = false;
+        let ok_e, is_b, v, _, _ = vn_eval_bv_concrete(cond_nid, vids[..], empty_v[..], dom_err);
+        if dom_err { return 2; }
         if !ok_e || !is_b { return 3; }
         return if v != 0 { 1 } else { 2 };
     }
@@ -4546,7 +4706,9 @@ fn vn_prove_bit_vector(cond_nid: u32) -> u8 {
         var x:    u64    = 0;
         while x < lim {
             vals[0] = x;
-            let ok_e, is_b, v, _, _ = vn_eval_bv_concrete(cond_nid, vids[..], vals[..]);
+            var dom_err = false;
+            let ok_e, is_b, v, _, _ = vn_eval_bv_concrete(cond_nid, vids[..], vals[..], dom_err);
+            if dom_err { return 2; }
             if !ok_e || !is_b { return 3; }
             if v == 0 { return 2; }
             x += 1;
@@ -4563,7 +4725,9 @@ fn vn_prove_bit_vector(cond_nid: u32) -> u8 {
             var x1: u64 = 0;
             while x1 < l1 {
                 vals[1] = x1;
-                let ok_e, is_b, v, _, _ = vn_eval_bv_concrete(cond_nid, vids[..], vals[..]);
+                var dom_err = false;
+                let ok_e, is_b, v, _, _ = vn_eval_bv_concrete(cond_nid, vids[..], vals[..], dom_err);
+                if dom_err { return 2; }
                 if !ok_e || !is_b { return 3; }
                 if v == 0 { return 2; }
                 x1 += 1;
@@ -4595,7 +4759,9 @@ fn vn_prove_bit_vector(cond_nid: u32) -> u8 {
             }
             vi += 1;
         }
-        let ok_e, is_b, v, _, _ = vn_eval_bv_concrete(cond_nid, vids[..], vals_f[0..nvars]);
+        var dom_err = false;
+        let ok_e, is_b, v, _, _ = vn_eval_bv_concrete(cond_nid, vids[..], vals_f[0..nvars], dom_err);
+        if dom_err { return 2; }
         if ok_e && is_b && v == 0 { return 2; }
         trial += 1;
     }
@@ -8887,7 +9053,7 @@ fn vn_intern_arith_op(ctx: VnCtx&, kind: u8, a_nid: u32, b_nid: u32) -> u32 {
         let ok_m1, dm1 = i128_sub(abs_cb, i128_one());
         if !ok_m1 { return NO_ID; }
         let r_vid = vn_push_solver_var(ctx, VnVarInfo {
-            lo:       i128_neg(dm1), hi: dm1,
+            lo:       i128_zero(), hi: dm1,
             slice_pi: -1, op_kind: VN_MOD, op_a: a_nid, op_b: b_nid,
         });
         if r_vid == NO_ID { return NO_ID; }
@@ -8919,15 +9085,15 @@ fn vn_intern_arith_op(ctx: VnCtx&, kind: u8, a_nid: u32, b_nid: u32) -> u32 {
                 let known, bound = vn_const_int(ctx, mask.a);
                 if known && !bound.neg && bound.hi == 0 {
                     return vn_push_solver_var(ctx, VnVarInfo {
-                        lo: i128_zero(), hi: bound,
+                        lo:       i128_zero(), hi: bound,
                         slice_pi: -1, op_kind: kind, op_a: a_nid, op_b: b_nid,
                     });
                 }
             }
         }
         return vn_push_solver_var(ctx, VnVarInfo {
-            lo: if kind == VN_SHL { i128_neg(max_shift) } else { i64_lo },
-            hi: if kind == VN_SHL { max_shift } else { word_hi },
+            lo:       if kind == VN_SHL { i128_neg(max_shift) } else { i64_lo },
+            hi:       if kind == VN_SHL { max_shift } else { word_hi },
             slice_pi: -1, op_kind: kind, op_a: a_nid, op_b: b_nid,
         });
     }
@@ -9776,7 +9942,7 @@ recursive fn vn_eval_int(ctx: VnCtx&, nid: u32) -> bool, I128 {
         if n.kind == VN_SUB { return i128_sub(v1, v2); }
         if n.kind == VN_MUL { return i128_mul(v1, v2); }
         if n.kind == VN_DIV { return i128_div_trunc(v1, v2); }
-        return i128_mod_trunc(v1, v2);
+        return i128_mod_euclid(v1, v2);
     }
     if n.kind == VN_REAL_MUL || n.kind == VN_REAL_DIV {
         let ok1, v1 = vn_eval_int(ctx, n.a);
@@ -10093,28 +10259,43 @@ fn vn_cube_add_arith_axioms(ctx: VnCtx&, nvars: i64) -> bool {
                 let a_sign: i64 = if is_nn { 1 } else if is_np { -1 } else { 0 };
                 let b_sign: i64 = if dval.neg { -1 } else { 1 };
                 let q_sign = vn_trunc_div_quot_sign(a_sign, b_sign);
+                let pq = vn_poly_var(ctx, vi as u32);
+                let pr = vn_poly_var(ctx, info.slice_pi as u32);
+                let pdq = vn_poly_mul(ctx, vn_poly_const(ctx, dval), pq);
+                let rem_p = vn_poly_add(ctx, pa, pdq, true); // truncating remainder: a - d * q
                 if ok_m1 {
-                    if is_nn {
-                        ctx.lo_cur[r_vid] = i128_max(ctx.lo_cur[r_vid], i128_zero());
-                        ctx.hi_cur[r_vid] = i128_min(ctx.hi_cur[r_vid], dm1);
-                    } else if is_np {
-                        ctx.lo_cur[r_vid] = i128_max(ctx.lo_cur[r_vid], i128_neg(dm1));
-                        ctx.hi_cur[r_vid] = i128_min(ctx.hi_cur[r_vid], i128_zero());
-                    }
+                    // `r_vid` is Euclidean modulo (`0 <= r_vid < |d|`), not truncating remainder.
+                    ctx.lo_cur[r_vid] = i128_max(ctx.lo_cur[r_vid], i128_zero());
+                    ctx.hi_cur[r_vid] = i128_min(ctx.hi_cur[r_vid], dm1);
                     if q_sign > 0 { ctx.lo_cur[vi] = i128_max(ctx.lo_cur[vi], i128_zero()); }
                     else if q_sign < 0 { ctx.hi_cur[vi] = i128_min(ctx.hi_cur[vi], i128_zero()); }
                     if i128_gt(ctx.lo_cur[r_vid], ctx.hi_cur[r_vid]) || i128_gt(ctx.lo_cur[vi], ctx.hi_cur[vi]) {
                         return true;
                     }
+                    if rem_p.ok {
+                        let r_lo = if is_nn { i128_zero() } else { i128_neg(dm1) };
+                        let r_hi = if is_np { i128_zero() } else { dm1 };
+                        let r_ub = vn_poly_add(ctx, rem_p, vn_poly_const(ctx, r_hi), true);
+                        let r_lb = vn_poly_add(ctx, vn_poly_const(ctx, r_lo), rem_p, true);
+                        if r_ub.ok { let _ = vn_fm_add_row(ctx, nvars, r_ub, false, false); }
+                        if r_lb.ok { let _ = vn_fm_add_row(ctx, nvars, r_lb, false, false); }
+                    }
                 }
-                let pq = vn_poly_var(ctx, vi as u32);
-                let pr = vn_poly_var(ctx, info.slice_pi as u32);
-                let pdq = vn_poly_mul(ctx, vn_poly_const(ctx, dval), pq);
-                let prhs = vn_poly_add(ctx, pdq, pr, false);
-                let diff = vn_poly_add(ctx, pa, prhs, true);
-                if diff.ok {
-                    let _ = vn_fm_add_row(ctx, nvars, diff, false, false);
-                    let _ = vn_fm_add_row(ctx, nvars, diff, true, false);
+                if is_nn {
+                    // When `a >= 0`, truncating `/` agrees with Euclidean `%`: `d * q + r == a`.
+                    let prhs = vn_poly_add(ctx, pdq, pr, false);
+                    let diff = vn_poly_add(ctx, pa, prhs, true);
+                    if diff.ok {
+                        let _ = vn_fm_add_row(ctx, nvars, diff, false, false);
+                        let _ = vn_fm_add_row(ctx, nvars, diff, true, false);
+                    }
+                } else if rem_p.ok {
+                    // For any signed `a`, `a - d * q` is either `r` or `r - |d|`: `r - |d| <= a - d * q <= r`.
+                    let d_hi = vn_poly_add(ctx, rem_p, pr, true);
+                    let r_minus_d = vn_poly_add(ctx, pr, vn_poly_const(ctx, abs_d), true);
+                    let d_lo = vn_poly_add(ctx, r_minus_d, rem_p, true);
+                    if d_hi.ok { let _ = vn_fm_add_row(ctx, nvars, d_hi, false, false); }
+                    if d_lo.ok { let _ = vn_fm_add_row(ctx, nvars, d_lo, false, false); }
                 }
                 let ok_ia2, alo2, ahi2 = vn_poly_interval(ctx, pa);
                 if ok_ia2 && !i128_is_zero(dval) {
@@ -10276,7 +10457,7 @@ fn vn_cube_add_arith_axioms(ctx: VnCtx&, nvars: i64) -> bool {
             if ok_ib && i128_eq(blo, bhi) && !i128_is_zero(blo) {
                 let dval = blo;
                 if ok_ia && i128_eq(alo, ahi) {
-                    let ok_rv, rv = i128_mod_trunc(alo, dval);
+                    let ok_rv, rv = i128_mod_euclid(alo, dval);
                     if ok_rv {
                         ctx.lo_cur[vi] = i128_max(ctx.lo_cur[vi], rv);
                         ctx.hi_cur[vi] = i128_min(ctx.hi_cur[vi], rv);
@@ -10287,104 +10468,80 @@ fn vn_cube_add_arith_axioms(ctx: VnCtx&, nvars: i64) -> bool {
                         }
                     }
                 } else {
+                    // Euclidean modulo: 0 <= a % d < |d| for every signed/unsigned dividend `a`.
                     let abs_d = i128_abs(dval);
                     let ok_m1, dm1 = i128_sub(abs_d, i128_one());
                     var is_nn = ok_ia && i128_ge(alo, i128_zero());
-                    var is_np = ok_ia && i128_le(ahi, i128_zero());
-                    if !is_nn && !is_np {
-                        let rnn, rnp = vn_rows_check_poly_sign(ctx, nvars, pa);
+                    if !is_nn {
+                        let rnn, _ = vn_rows_check_poly_sign(ctx, nvars, pa);
                         if rnn { is_nn = true; }
-                        if rnp { is_np = true; }
                     }
                     if ok_m1 {
-                        let r_lo = if is_nn { i128_zero() } else { i128_neg(dm1) };
-                        let r_hi = if is_np { i128_zero() } else { dm1 };
-                        ctx.lo_cur[vi] = i128_max(ctx.lo_cur[vi], r_lo);
-                        ctx.hi_cur[vi] = i128_min(ctx.hi_cur[vi], r_hi);
-                        let dl = vn_poly_add(ctx, vn_poly_const(ctx, r_lo), pr, true);
-                        let dh = vn_poly_add(ctx, pr, vn_poly_const(ctx, r_hi), true);
+                        ctx.lo_cur[vi] = i128_max(ctx.lo_cur[vi], i128_zero());
+                        ctx.hi_cur[vi] = i128_min(ctx.hi_cur[vi], dm1);
+                        let dl = vn_poly_add(ctx, vn_poly_const(ctx, i128_zero()), pr, true);
+                        let dh = vn_poly_add(ctx, pr, vn_poly_const(ctx, dm1), true);
                         if dl.ok { let _ = vn_fm_add_row(ctx, nvars, dl, false, false); }
                         if dh.ok { let _ = vn_fm_add_row(ctx, nvars, dh, false, false); }
                     }
                     if is_nn {
                         let d_ra = vn_poly_add(ctx, pr, pa, true);
                         if d_ra.ok { let _ = vn_fm_add_row(ctx, nvars, d_ra, false, false); }
-                    } else if is_np {
-                        let d_ar = vn_poly_add(ctx, pa, pr, true);
-                        if d_ar.ok { let _ = vn_fm_add_row(ctx, nvars, d_ar, false, false); }
                     }
                 }
-                let q_vid = vn_find_intern_op(ctx, VN_DIV, info.op_a, info.op_b);
-                if q_vid != NO_ID && q_vid < nvars {
-                    let pq = vn_poly_var(ctx, q_vid);
-                    let pdq = vn_poly_mul(ctx, vn_poly_const(ctx, dval), pq);
-                    let prhs = vn_poly_add(ctx, pdq, pr, false);
-                    let diff = vn_poly_add(ctx, pa, prhs, true);
-                    if diff.ok {
-                        let _ = vn_fm_add_row(ctx, nvars, diff, false, false);
-                        let _ = vn_fm_add_row(ctx, nvars, diff, true, false);
+                // `b * (a / b) + a % b == a` only holds when truncating `/` agrees with Euclidean `div_euclid` (a >= 0).
+                if ok_ia && i128_ge(alo, i128_zero()) {
+                    let q_vid = vn_find_intern_op(ctx, VN_DIV, info.op_a, info.op_b);
+                    if q_vid != NO_ID && q_vid < nvars {
+                        let pq = vn_poly_var(ctx, q_vid);
+                        let pdq = vn_poly_mul(ctx, vn_poly_const(ctx, dval), pq);
+                        let prhs = vn_poly_add(ctx, pdq, pr, false);
+                        let diff = vn_poly_add(ctx, pa, prhs, true);
+                        if diff.ok {
+                            let _ = vn_fm_add_row(ctx, nvars, diff, false, false);
+                            let _ = vn_fm_add_row(ctx, nvars, diff, true, false);
+                        }
                     }
                 }
                 if i128_gt(ctx.lo_cur[vi], ctx.hi_cur[vi]) { return true; }
-            } else if ok_ia && ok_ib && i128_ge(alo, i128_zero()) && i128_ge(blo, i128_one()) {
+            } else if ok_ib && i128_ge(blo, i128_one()) {
+                // Euclidean modulo with positive divisor: `0 <= a % b < b` for all `a`.
                 ctx.lo_cur[vi] = i128_max(ctx.lo_cur[vi], i128_zero());
-                ctx.hi_cur[vi] = i128_min(ctx.hi_cur[vi], ahi);
                 let ok_bm1, bm1 = i128_sub(bhi, i128_one());
                 if ok_bm1 { ctx.hi_cur[vi] = i128_min(ctx.hi_cur[vi], bm1); }
                 let d_r0 = vn_poly_add(ctx, vn_poly_const(ctx, i128_zero()), pr, true);
                 if d_r0.ok { let _ = vn_fm_add_row(ctx, nvars, d_r0, false, false); }
                 let d_rb = vn_poly_add(ctx, pr, pb, true);
                 if d_rb.ok { let _ = vn_fm_add_row(ctx, nvars, d_rb, false, true); }
-                let d_ra = vn_poly_add(ctx, pr, pa, true);
-                if d_ra.ok { let _ = vn_fm_add_row(ctx, nvars, d_ra, false, false); }
-                let d_ba = vn_poly_add(ctx, pb, pa, true);
-                var ok_dba = false; var dbaL = i128_zero(); var dbaU = i128_zero();
-                ok_dba, dbaL, dbaU = vn_poly_interval(ctx, d_ba);
-                if ok_dba {
-                    vn_fm_tighten_poly_bounds(ctx, nvars, d_ba, dbaL, dbaU);
-                    if i128_ge(dbaL, i128_one()) && d_ra.ok {
-                        let _ = vn_fm_add_row(ctx, nvars, d_ra, true, false);
+                if ok_ia && i128_ge(alo, i128_zero()) {
+                    ctx.hi_cur[vi] = i128_min(ctx.hi_cur[vi], ahi);
+                    let d_ra = vn_poly_add(ctx, pr, pa, true);
+                    if d_ra.ok { let _ = vn_fm_add_row(ctx, nvars, d_ra, false, false); }
+                    let d_ba = vn_poly_add(ctx, pb, pa, true);
+                    var ok_dba = false; var dbaL = i128_zero(); var dbaU = i128_zero();
+                    ok_dba, dbaL, dbaU = vn_poly_interval(ctx, d_ba);
+                    if ok_dba {
+                        vn_fm_tighten_poly_bounds(ctx, nvars, d_ba, dbaL, dbaU);
+                        if i128_ge(dbaL, i128_one()) && d_ra.ok {
+                            let _ = vn_fm_add_row(ctx, nvars, d_ra, true, false);
+                        }
                     }
                 }
                 if i128_gt(ctx.lo_cur[vi], ctx.hi_cur[vi]) { return true; }
-            } else if ok_ia && ok_ib && i128_ge(alo, i128_zero()) && i128_le(bhi, i128_neg(i128_one())) {
-                // `a >= 0 && b <= -1 => 0 <= a % b < -b && a % b <= a`
+            } else if ok_ib && i128_le(bhi, i128_neg(i128_one())) {
+                // Euclidean modulo with negative divisor: `0 <= a % b < -b` for all `a`.
                 ctx.lo_cur[vi] = i128_max(ctx.lo_cur[vi], i128_zero());
-                ctx.hi_cur[vi] = i128_min(ctx.hi_cur[vi], ahi);
                 let ok_bm1, bm1 = i128_sub(i128_abs(blo), i128_one());
                 if ok_bm1 { ctx.hi_cur[vi] = i128_min(ctx.hi_cur[vi], bm1); }
                 let d_r0 = vn_poly_add(ctx, vn_poly_const(ctx, i128_zero()), pr, true);
                 if d_r0.ok { let _ = vn_fm_add_row(ctx, nvars, d_r0, false, false); }
                 let d_rb = vn_poly_add(ctx, pr, pb, false);
                 if d_rb.ok { let _ = vn_fm_add_row(ctx, nvars, d_rb, false, true); }
-                let d_ra = vn_poly_add(ctx, pr, pa, true);
-                if d_ra.ok { let _ = vn_fm_add_row(ctx, nvars, d_ra, false, false); }
-                if i128_gt(ctx.lo_cur[vi], ctx.hi_cur[vi]) { return true; }
-            } else if ok_ia && ok_ib && i128_le(ahi, i128_zero()) && i128_ge(blo, i128_one()) {
-                // `a <= 0 && b >= 1 => -b < a % b <= 0 && a <= a % b`
-                ctx.hi_cur[vi] = i128_min(ctx.hi_cur[vi], i128_zero());
-                ctx.lo_cur[vi] = i128_max(ctx.lo_cur[vi], alo);
-                let ok_bm1, bm1 = i128_sub(bhi, i128_one());
-                if ok_bm1 { ctx.lo_cur[vi] = i128_max(ctx.lo_cur[vi], i128_neg(bm1)); }
-                let d_r0 = vn_poly_add(ctx, pr, vn_poly_const(ctx, i128_zero()), true);
-                if d_r0.ok { let _ = vn_fm_add_row(ctx, nvars, d_r0, false, false); }
-                let d_rb = vn_poly_add(ctx, pr, pb, false);
-                if d_rb.ok { let _ = vn_fm_add_row(ctx, nvars, d_rb, true, true); }
-                let d_ar = vn_poly_add(ctx, pa, pr, true);
-                if d_ar.ok { let _ = vn_fm_add_row(ctx, nvars, d_ar, false, false); }
-                if i128_gt(ctx.lo_cur[vi], ctx.hi_cur[vi]) { return true; }
-            } else if ok_ia && ok_ib && i128_le(ahi, i128_zero()) && i128_le(bhi, i128_neg(i128_one())) {
-                // `a <= 0 && b <= -1 => b < a % b <= 0 && a <= a % b`
-                ctx.hi_cur[vi] = i128_min(ctx.hi_cur[vi], i128_zero());
-                ctx.lo_cur[vi] = i128_max(ctx.lo_cur[vi], alo);
-                let ok_bm1, bm1 = i128_sub(i128_abs(blo), i128_one());
-                if ok_bm1 { ctx.lo_cur[vi] = i128_max(ctx.lo_cur[vi], i128_neg(bm1)); }
-                let d_r0 = vn_poly_add(ctx, pr, vn_poly_const(ctx, i128_zero()), true);
-                if d_r0.ok { let _ = vn_fm_add_row(ctx, nvars, d_r0, false, false); }
-                let d_br = vn_poly_add(ctx, pb, pr, true);
-                if d_br.ok { let _ = vn_fm_add_row(ctx, nvars, d_br, false, true); }
-                let d_ar = vn_poly_add(ctx, pa, pr, true);
-                if d_ar.ok { let _ = vn_fm_add_row(ctx, nvars, d_ar, false, false); }
+                if ok_ia && i128_ge(alo, i128_zero()) {
+                    ctx.hi_cur[vi] = i128_min(ctx.hi_cur[vi], ahi);
+                    let d_ra = vn_poly_add(ctx, pr, pa, true);
+                    if d_ra.ok { let _ = vn_fm_add_row(ctx, nvars, d_ra, false, false); }
+                }
                 if i128_gt(ctx.lo_cur[vi], ctx.hi_cur[vi]) { return true; }
             }
         } else if info.op_kind == VN_BITAND {
@@ -11732,17 +11889,6 @@ recursive fn vn_explore_cubes(ctx: VnCtx&, pos: i64, root_formula: u32, body_vn:
                 ctx.cube_lits[cur] = lit;
                 return r;
             }
-            if sn.kind == VN_AND {
-                let saved_l = ctx.cube_lits.len;
-                let saved_q = ctx.cube_quants.len;
-                ctx.cube_lits[cur] = vn_mk_bin(ctx, VN_OR, vn_mk_un(ctx, VN_NOT, sn.a), vn_mk_un(ctx, VN_NOT, sn.b));
-                let r = vn_explore_cubes(ctx, cur, root_formula, body_vn, res_vid, base_vars);
-                ctx.cube_lits.pop_n(ctx.cube_lits.len - saved_l);
-                ctx.cube_quants.pop_n(ctx.cube_quants.len - saved_q);
-                ctx.cube_qneg.pop_n(ctx.cube_qneg.len - saved_q);
-                ctx.cube_lits[cur] = lit;
-                return r;
-            }
             if sn.kind == VN_OR {
                 let saved_l = ctx.cube_lits.len;
                 let saved_q = ctx.cube_quants.len;
@@ -11773,8 +11919,8 @@ recursive fn vn_explore_cubes(ctx: VnCtx&, pos: i64, root_formula: u32, body_vn:
                     let saved_q = ctx.cube_quants.len;
                     let saved_v = ctx.vars.len;
                     let sk = vn_add_var(ctx, VnVarInfo {
-                        lo:       i128_from_i64(-4611686018427387904),
-                        hi:       i128_from_i64(4611686018427387904),
+                        lo:       I128 { neg: true, hi: 0, lo: 0x8000000000000000 },
+                        hi:       I128 { neg: false, hi: 0, lo: 0xFFFFFFFFFFFFFFFF },
                         param_pi: -1,
                     });
                     let p_sk = vn_subst_qvar(ctx, sn.c, sn.aux, sk);
@@ -11814,8 +11960,8 @@ recursive fn vn_explore_cubes(ctx: VnCtx&, pos: i64, root_formula: u32, body_vn:
             let saved_q = ctx.cube_quants.len;
             let saved_v = ctx.vars.len;
             let sk = vn_add_var(ctx, VnVarInfo {
-                lo:       i128_from_i64(-4611686018427387904),
-                hi:       i128_from_i64(4611686018427387904),
+                lo:       I128 { neg: true, hi: 0, lo: 0x8000000000000000 },
+                hi:       I128 { neg: false, hi: 0, lo: 0xFFFFFFFFFFFFFFFF },
                 param_pi: -1,
             });
             let c_lo = vn_mk_bin(ctx, VN_LTEQ, n.a, sk);

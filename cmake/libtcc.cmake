@@ -58,6 +58,8 @@ if(WIN32)
 else()
     string(APPEND tcc_config "#define CONFIG_TCC_LIBPATHS \"{B}\"\n")
 endif()
+# Separate RX executable code from RW data/bss on all desktop targets (W^X).
+string(APPEND tcc_config "#define CONFIG_RUNMEM_RO 1\n")
 # Use separate writable and executable file mappings on SELinux systems.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND EXISTS "/sys/fs/selinux/enforce")
     string(APPEND tcc_config "#define CONFIG_SELINUX 1\n")

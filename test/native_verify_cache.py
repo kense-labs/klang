@@ -44,7 +44,7 @@ fn main() { assert(inc(plain(3)) == 4); }
     assert verify()["summary"]["cached_hits"] == 0
     assert verify()["summary"]["cached_hits"] == 2
     assert verify("--no-cache")["summary"]["cached_hits"] == 0
-    files = list((root / "home/verify-cache").glob("*.v2"))
+    files = list((root / "home/verify-cache").glob("*.v4"))
     assert len(files) == 2
     files[0].write_bytes(files[0].read_bytes()[:-1])
     assert verify()["summary"]["cached_hits"] == 1

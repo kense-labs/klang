@@ -3,6 +3,7 @@
    unit; platform operations and their headers are compiled here. */
 #include "jit_runtime.h"
 #include <setjmp.h>
+#include <stddef.h>
 #include <stdlib.h>
 
 static jmp_buf k_jit_jump;
@@ -25,34 +26,79 @@ static K_TLS k_jit_state k_jit_local;
 static k_jit_state *k_jit_tls(void) { return &k_jit_local; }
 
 /* Return channels can have arbitrary program-defined types. Keep their
-   storage aligned like calloc and allocate only channels this worker uses. */
+   storage aligned like calloc and allocate only channels this worker uses.
+   Bindings live in an open-addressing pointer table so slot addresses stay
+   stable across resizes while lookup stays O(1). */
 typedef struct k_jit_binding {
-    struct k_jit_binding *next;
     const void *key;
     void *data;
-    unsigned char storage[];
+    unsigned char storage[1];
 } k_jit_binding;
-static K_TLS k_jit_binding *k_jit_slots;
+static K_TLS k_jit_binding **k_jit_tbl;
+static K_TLS size_t k_jit_tbl_cap;
+static K_TLS size_t k_jit_tbl_len;
+static K_TLS int k_jit_torn_down;
+
+static size_t k_jit_ptr_hash(const void *key) {
+    uint64_t h = (uint64_t)(uintptr_t)key;
+    h ^= h >> 30;
+    h *= 0xbf58476d1ce4e5b9ULL;
+    h ^= h >> 27;
+    h *= 0x94d049bb133111ebULL;
+    h ^= h >> 31;
+    return (size_t)h;
+}
+
+static void k_jit_tbl_grow(void) {
+    size_t ncap = k_jit_tbl_cap ? (k_jit_tbl_cap * 2) : 16;
+    if (ncap < k_jit_tbl_cap || ncap > SIZE_MAX / sizeof(*k_jit_tbl))
+        k_panic("out of memory growing JIT TLS table");
+    k_jit_binding **ntbl = (k_jit_binding **)calloc(ncap, sizeof(*ntbl));
+    if (!ntbl) k_panic("out of memory growing JIT TLS table");
+    size_t mask = ncap - 1;
+    for (size_t i = 0; i < k_jit_tbl_cap; i++) {
+        k_jit_binding *b = k_jit_tbl[i];
+        if (!b) continue;
+        size_t idx = k_jit_ptr_hash(b->key) & mask;
+        while (ntbl[idx]) idx = (idx + 1) & mask;
+        ntbl[idx] = b;
+    }
+    free(k_jit_tbl);
+    k_jit_tbl = ntbl;
+    k_jit_tbl_cap = ncap;
+}
 
 static void k_jit_tls_clear(void);
+static void k_jit_register_foreign(int already_counted);
 static void *k_jit_storage(const void *key, size_t size, size_t align, int initialized) {
-    /* C can call a TLS accessor before its first raw K callback. Attaching
-       later upgrades this same destructor to also release the K stacks. */
-    if (!k_jit_slots && !k_regions && !k_jit_active)
-        k_raw_register_cleanup(k_jit_tls_clear);
-    for (k_jit_binding *b = k_jit_slots; b; b = b->next)
-        if (b->key == key) return b->data;
-    if (!align || (align & (align - 1)) || align > SIZE_MAX - sizeof(k_jit_binding) ||
-        size > SIZE_MAX - sizeof(k_jit_binding) - align)
+    /* A foreign thread can use C TLS before its first K callback. */
+    if (!k_jit_tbl && !k_regions && !k_jit_active)
+        k_jit_register_foreign(0);
+    if (k_jit_tbl) {
+        size_t mask = k_jit_tbl_cap - 1;
+        size_t idx = k_jit_ptr_hash(key) & mask;
+        while (k_jit_tbl[idx]) {
+            if (k_jit_tbl[idx]->key == key) return k_jit_tbl[idx]->data;
+            idx = (idx + 1) & mask;
+        }
+    }
+    size_t hdr = offsetof(k_jit_binding, storage);
+    if (!align || (align & (align - 1)) || align > SIZE_MAX - hdr ||
+        size > SIZE_MAX - hdr - align)
         k_panic("invalid JIT TLS layout");
-    k_jit_binding *b = (k_jit_binding *)malloc(sizeof(*b) + size + align - 1);
+    k_jit_binding *b = (k_jit_binding *)malloc(hdr + size + align - 1);
     if (!b) k_panic("out of memory allocating JIT TLS");
     b->data = (void *)(((uintptr_t)b->storage + align - 1) & ~(uintptr_t)(align - 1));
     if (initialized) memcpy(b->data, key, size);
     else memset(b->data, 0, size);
     b->key = key;
-    b->next = k_jit_slots;
-    k_jit_slots = b;
+    if (!k_jit_tbl || (k_jit_tbl_len + 1) * 4 > k_jit_tbl_cap * 3)
+        k_jit_tbl_grow();
+    size_t mask = k_jit_tbl_cap - 1;
+    size_t idx = k_jit_ptr_hash(key) & mask;
+    while (k_jit_tbl[idx]) idx = (idx + 1) & mask;
+    k_jit_tbl[idx] = b;
+    k_jit_tbl_len++;
     return b->data;
 }
 
@@ -64,10 +110,13 @@ static void *k_jit_native_tls(const void *image, size_t size, size_t align) {
 }
 
 static void k_jit_tls_clear(void) {
-    while (k_jit_slots) {
-        k_jit_binding *b = k_jit_slots;
-        k_jit_slots = b->next;
-        free(b);
+    if (k_jit_tbl) {
+        for (size_t i = 0; i < k_jit_tbl_cap; i++)
+            free(k_jit_tbl[i]);
+        free(k_jit_tbl);
+        k_jit_tbl = NULL;
+        k_jit_tbl_cap = 0;
+        k_jit_tbl_len = 0;
     }
     memset(&k_jit_local, 0, sizeof(k_jit_local));
 }
@@ -185,8 +234,10 @@ static void k_jit_raw_entry(uint64_t context) {
     k_ffi_raw_th_ctx *job = (k_ffi_raw_th_ctx *)(uintptr_t)context;
     k_ffi_raw_th_ctx copy = *job;
     free(job);
+    /* Transfer the launch reservation before native code can call
+       pthread_exit / ExitThread or leave via a cancellation point. */
+    k_jit_register_foreign(1);
     copy.fn(copy.arg);
-    k_jit_leave_foreign();
 }
 
 static uint64_t k_jit_spawn_raw(uint64_t fn, uint64_t arg) {
@@ -207,18 +258,32 @@ static uint64_t k_jit_spawn_raw(uint64_t fn, uint64_t arg) {
 
 /* Never place a TinyCC function address in an OS thread destructor.
    k_jit_local is the same state used by the generated cleanup thunk. */
+static K_TLS int k_jit_registered;
 static void k_jit_release_foreign(void) {
     free(k_jit_local.stks);
     k_jit_local.stks = NULL;
     k_jit_local.nstks = 0;
-    k_raw_detach_foreign();
+    if (k_regions) k_raw_detach_foreign();
     k_jit_tls_clear();
+    k_jit_registered = 0;
+    k_jit_torn_down = 1;
     k_jit_leave_foreign();
 }
+
+/* One thread owns one reservation and one host destructor, whether it
+   enters through a raw launch, a C TLS accessor or a library callback. */
+static void k_jit_register_foreign(int already_counted) {
+    if (k_jit_registered || k_jit_torn_down) return;
+    if (!already_counted) k_jit_enter_foreign();
+    k_raw_register_cleanup(k_jit_release_foreign);
+    k_jit_registered = 1;
+}
+
 static void k_jit_attach_foreign(int64_t regions, void (*cleanup)(void)) {
     (void)cleanup;
-    k_jit_enter_foreign();
-    k_raw_attach_foreign(regions, k_jit_release_foreign);
+    if (k_regions) return;
+    k_jit_register_foreign(0);
+    k_raw_attach_foreign(regions, NULL);
 }
 
 static int k_jit_atexit(void (*callback)(void)) {

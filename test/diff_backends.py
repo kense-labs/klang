@@ -18,7 +18,7 @@ def run(cmd, cwd=ROOT, env=None, input_bytes=None):
 
 
 def run_text(cmd, cwd=ROOT, env=None):
-    return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True)
+    return subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 
 def lsp_frame(obj) -> bytes:
@@ -78,10 +78,10 @@ def verify_multi_backend(exe: Path, src_path: Path, expected_out: str, check_nat
         onr = run_text([str(exe_nr)])
         assert onr.returncode == 0 and onr.stdout.strip() == expected_out, f"C -O2 --no-restrict mismatch: {onr.stdout!r}"
 
-        # 5. Native machine-code backend (macOS ARM64, Linux x86_64, Windows x86_64)
+        # 5. Native machine-code backend (macOS ARM64, Linux ARM64/x86_64, Windows x86_64)
         _arch = platform.machine().lower()
         _nat_ok = ((sys.platform == "darwin" and _arch in ("arm64", "aarch64")) or
-                   (sys.platform.startswith("linux") and _arch in ("x86_64", "amd64")) or
+                   (sys.platform.startswith("linux") and _arch in ("x86_64", "amd64", "arm64", "aarch64")) or
                    (sys.platform == "win32" and _arch in ("x86_64", "amd64")))
         if check_native and _nat_ok:
             exe_nat = tdp / ("out_native.exe" if sys.platform == "win32" else "out_native")
@@ -94,7 +94,7 @@ def verify_multi_backend(exe: Path, src_path: Path, expected_out: str, check_nat
 
 
 def main():
-    exe = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build-fix" / "k"
+    exe = Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "build" / "k"
     assert exe.exists(), f"compiler not found: {exe}"
 
     with tempfile.TemporaryDirectory(prefix="klang_e2e_") as td:
@@ -508,7 +508,7 @@ fn main() {
         assert r_do.returncode == 0 and r_do.stdout.strip() == "5 5", f"default abortfree + may_abort failed: {r_do.stdout} {r_do.stderr}"
 
         # k format roundtrip on contracts + default abortfree + may_abort
-        r_fmt = subprocess.run([str(exe), "format", "-"], input=v2_src, text=True, capture_output=True)
+        r_fmt = subprocess.run([str(exe), "format", "-"], input=v2_src, text=True, encoding="utf-8", errors="replace", capture_output=True)
         assert r_fmt.returncode == 0 and "requires hi_nonneg:" in r_fmt.stdout and "ensures non_neg:" in r_fmt.stdout, (
             f"k format failed on V2 contracts: rc={r_fmt.returncode} err={r_fmt.stderr}"
         )
@@ -624,7 +624,7 @@ fn main() {
                 f"{cname} should fail with {expect_sub!r}: rc={rc.returncode} stderr={rc.stderr}"
             )
 
-        r_v4_fmt = subprocess.run([str(exe), "format", "-"], input=v4_src, text=True, capture_output=True)
+        r_v4_fmt = subprocess.run([str(exe), "format", "-"], input=v4_src, text=True, encoding="utf-8", errors="replace", capture_output=True)
         assert r_v4_fmt.returncode == 0 and "invariant ordered:" in r_v4_fmt.stdout, (
             f"k format failed on V4 struct invariant: rc={r_v4_fmt.returncode} err={r_v4_fmt.stderr}"
         )
@@ -724,7 +724,7 @@ fn main() {
                 f"{cname} should fail with {expect_sub!r}: rc={rc.returncode} stderr={rc.stderr}"
             )
 
-        r_v3_fmt = subprocess.run([str(exe), "format", "-"], input=v3_src, text=True, capture_output=True)
+        r_v3_fmt = subprocess.run([str(exe), "format", "-"], input=v3_src, text=True, encoding="utf-8", errors="replace", capture_output=True)
         assert r_v3_fmt.returncode == 0 and "decreases hi - lo" in r_v3_fmt.stdout and "decreases n" in r_v3_fmt.stdout, (
             f"k format failed on V3 total/decreases: rc={r_v3_fmt.returncode} err={r_v3_fmt.stderr}"
         )
@@ -821,7 +821,7 @@ fn main() {
             "fn main() { let _ = impossible(0); }\n",
             encoding="utf-8",
         )
-        r_vac = subprocess.run([str(exe), "verify", "--json", str(v6_vac)], capture_output=True, text=True, env=env_v6)
+        r_vac = subprocess.run([str(exe), "verify", "--json", str(v6_vac)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_vac = json.loads(r_vac.stdout)
         assert r_vac.returncode == 1 and j_vac["ok"] is False and j_vac["summary"]["vacuous"] == 1, f"Vacuous gate failed: {j_vac}"
 
@@ -835,7 +835,7 @@ fn main() {
             "fn main() { let _ = taut(1); }\n",
             encoding="utf-8",
         )
-        r_weak = subprocess.run([str(exe), "verify", "--json", str(v6_weak)], capture_output=True, text=True, env=env_v6)
+        r_weak = subprocess.run([str(exe), "verify", "--json", str(v6_weak)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_weak = json.loads(r_weak.stdout)
         assert r_weak.returncode == 1 and j_weak["ok"] is False and j_weak["summary"]["weak_spec"] == 1, f"Weak-Spec gate failed: {j_weak}"
 
@@ -855,37 +855,37 @@ fn main() {
             "fn main() { print(fast_diff_sq(5, 3), \" \", bump(4)); }\n",
             encoding="utf-8",
         )
-        r_t1 = subprocess.run([str(exe), "verify", "--json", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        r_t1 = subprocess.run([str(exe), "verify", "--json", str(v6_twin)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_t1 = json.loads(r_t1.stdout)
         assert r_t1.returncode == 0 and j_t1["ok"] is True and j_t1["summary"]["smt_verified"] == 2 and j_t1["summary"]["cached_hits"] == 0, j_t1
-        r_t2 = subprocess.run([str(exe), "verify", "--json", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        r_t2 = subprocess.run([str(exe), "verify", "--json", str(v6_twin)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_t2.returncode == 0 and json.loads(r_t2.stdout)["summary"]["cached_hits"] == 2, r_t2.stdout
-        r_t3 = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        r_t3 = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v6_twin)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_t3.returncode == 0 and json.loads(r_t3.stdout)["summary"]["cached_hits"] == 0, r_t3.stdout
-        r_trun = subprocess.run([str(exe), "run", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        r_trun = subprocess.run([str(exe), "run", str(v6_twin)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_trun.returncode == 0 and r_trun.stdout.strip() == "16 5", f"spec fn runtime run failed: {r_trun}"
 
         # Runtime call to `spec fn` MUST be rejected at compile time
         v6_bad_spec = tdp / "v6_bad_spec.k"
         v6_bad_spec.write_text("spec fn oracle(x: i64) -> i64 { return x + 1; }\nfn main() { let _ = oracle(1); }\n", encoding="utf-8")
-        r_bs = subprocess.run([str(exe), "check", str(v6_bad_spec)], capture_output=True, text=True, env=env_v6)
+        r_bs = subprocess.run([str(exe), "check", str(v6_bad_spec)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_bs.returncode != 0 and "spec fn" in r_bs.stderr, f"Expected spec fn isolation error: {r_bs}"
 
         # 10d. Contract Freeze & Escape-Hatch Guard (`--freeze` / `--check-freeze`)
         v6_lock = tdp / "v6_twin.proof.lock"
-        r_frz = subprocess.run([str(exe), "verify", "--freeze", str(v6_lock), "--json", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        r_frz = subprocess.run([str(exe), "verify", "--freeze", str(v6_lock), "--json", str(v6_twin)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_frz.returncode == 0 and v6_lock.exists(), f"Freeze failed: {r_frz.stdout} {r_frz.stderr}"
-        r_chk_ok = subprocess.run([str(exe), "verify", "--check-freeze", str(v6_lock), "--json", str(v6_twin)], capture_output=True, text=True, env=env_v6)
+        r_chk_ok = subprocess.run([str(exe), "verify", "--check-freeze", str(v6_lock), "--json", str(v6_twin)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_chk_ok.returncode == 0 and json.loads(r_chk_ok.stdout)["summary"]["freeze_ok"] is True, r_chk_ok.stdout
         v6_twin_weak = tdp / "v6_twin_weak.k"
         v6_twin_weak.write_text(v6_twin.read_text(encoding="utf-8").replace("abortfree fn fast_diff_sq", "fn fast_diff_sq"), encoding="utf-8")
-        r_chk_eh = subprocess.run([str(exe), "verify", "--check-freeze", str(v6_lock), "--json", str(v6_twin_weak)], capture_output=True, text=True, env=env_v6)
+        r_chk_eh = subprocess.run([str(exe), "verify", "--check-freeze", str(v6_lock), "--json", str(v6_twin_weak)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_eh = json.loads(r_chk_eh.stdout)
         assert r_chk_eh.returncode == 1 and j_eh["ok"] is False and "ESCAPE_HATCH" in j_eh["escape_hatches"], j_eh
 
         # 10e. Counterexample -> Executable K Repro & Runtime Replay (`--emit-repro` + `--replay`)
         repro_dir = tdp / "v6_repros"
-        r_rep = subprocess.run([str(exe), "verify", "--emit-repro", str(repro_dir), "--replay", "--json", str(v5_bad_pos)], capture_output=True, text=True, env=env_v6)
+        r_rep = subprocess.run([str(exe), "verify", "--emit-repro", str(repro_dir), "--replay", "--json", str(v5_bad_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_rep = json.loads(r_rep.stdout)
         rep_obs = [ob for ob in j_rep["functions"][0]["obligations"] if ob["tier"] == "Counterexample"]
         assert r_rep.returncode == 1 and len(rep_obs) == 1 and rep_obs[0].get("replay_confirmed") is True and Path(rep_obs[0]["repro"]).exists(), j_rep
@@ -902,7 +902,7 @@ fn main() {
             "fn main() { let a: i64[3] = [1, 2, 3]; print(first_nonneg(a[..])); }\n",
             encoding="utf-8",
         )
-        r_q = subprocess.run([str(exe), "verify", "--json", str(v6_quant)], capture_output=True, text=True, env=env_v6)
+        r_q = subprocess.run([str(exe), "verify", "--json", str(v6_quant)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_q = json.loads(r_q.stdout)
         assert r_q.returncode == 0 and j_q["ok"] is True and j_q["summary"]["smt_verified"] == 2, j_q
 
@@ -916,7 +916,7 @@ fn main() {
             "fn main() { let x: i64[2] = [1, 2]; let y: i64[2] = [3, 4]; print(add_first(x[..], y[..])); }\n",
             encoding="utf-8",
         )
-        r_dok = subprocess.run([str(exe), "run", str(v6_dist_ok)], capture_output=True, text=True, env=env_v6)
+        r_dok = subprocess.run([str(exe), "run", str(v6_dist_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_dok.returncode == 0 and r_dok.stdout.strip() == "4", r_dok
         v6_dist_bad = tdp / "v6_dist_bad.k"
         v6_dist_bad.write_text(
@@ -927,7 +927,7 @@ fn main() {
             "fn main() { let x: i64[2] = [1, 2]; print(add_first(x[..], x[..])); }\n",
             encoding="utf-8",
         )
-        r_dbad = subprocess.run([str(exe), "check", str(v6_dist_bad)], capture_output=True, text=True, env=env_v6)
+        r_dbad = subprocess.run([str(exe), "check", str(v6_dist_bad)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_dbad.returncode != 0 and "aliases" in r_dbad.stderr, f"Expected alias error for distinct(a, b): {r_dbad}"
         print("  [E2E PASS] V6 self-closing proofs (Vacuous/Weak-Spec/spec fn/old/cache/freeze/replay/forall+exists/distinct) verified")
 
@@ -988,15 +988,15 @@ fn main() {
             encoding="utf-8",
         )
         # Positive: zero-dependency pure-K built-in prover
-        r_v7_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v7_pos)], capture_output=True, text=True, env=env_v6)
+        r_v7_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v7_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_v7_bi = json.loads(r_v7_bi.stdout)
         assert r_v7_bi.returncode == 0 and j_v7_bi["ok"] is True and j_v7_bi["summary"]["smt_verified"] == 4 and j_v7_bi["solver"] == "builtin", j_v7_bi
         # Dump roundtrip check preserves `invariant` syntax
-        r_v7_dump = subprocess.run([str(exe), "--dump", str(v7_pos)], capture_output=True, text=True, env=env_v6)
+        r_v7_dump = subprocess.run([str(exe), "--dump", str(v7_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_v7_dump.returncode == 0 and "invariant " in r_v7_dump.stdout, r_v7_dump
         # Optional Z3 solver parity check (when z3 is installed)
         if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
-            r_v7_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v7_pos)], capture_output=True, text=True, env=env_v6)
+            r_v7_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v7_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
             j_v7_z3 = json.loads(r_v7_z3.stdout)
             assert r_v7_z3.returncode == 0 and j_v7_z3["ok"] is True and j_v7_z3["summary"]["smt_verified"] == 4, j_v7_z3
 
@@ -1042,7 +1042,7 @@ fn main() {
             "fn main() { print(bad_base(2, 3), bad_step(2, 3), bad_term(3), weak_loop_spec(3)); }\n",
             encoding="utf-8",
         )
-        r_v7_neg = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v7_neg)], capture_output=True, text=True, env=env_v6)
+        r_v7_neg = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v7_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_v7_neg = json.loads(r_v7_neg.stdout)
         assert r_v7_neg.returncode == 1 and j_v7_neg["ok"] is False, j_v7_neg
         assert j_v7_neg["summary"]["counterexamples"] == 3 and j_v7_neg["summary"]["weak_spec"] == 1, j_v7_neg
@@ -1129,13 +1129,13 @@ fn main() {
             encoding="utf-8",
         )
         # Positive: pure-K zero-dependency builtin prover + seamless `k run` native fallback!
-        r_v8_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v8_pos)], capture_output=True, text=True, env=env_v6)
+        r_v8_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v8_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_v8_bi = json.loads(r_v8_bi.stdout)
         assert r_v8_bi.returncode == 0 and j_v8_bi["ok"] is True and j_v8_bi["summary"]["smt_verified"] == 7 and j_v8_bi["solver"] == "builtin", j_v8_bi
-        r_v8_run = subprocess.run([str(exe), "run", str(v8_pos)], capture_output=True, text=True, env=env_v6)
+        r_v8_run = subprocess.run([str(exe), "run", str(v8_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_v8_run.returncode == 0 and r_v8_run.stdout.strip() == "20 -13 37 12 8 7", f"V8 k run failed: {r_v8_run}"
         if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
-            r_v8_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v8_pos)], capture_output=True, text=True, env=env_v6)
+            r_v8_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v8_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
             j_v8_z3 = json.loads(r_v8_z3.stdout)
             assert r_v8_z3.returncode == 0 and j_v8_z3["ok"] is True and j_v8_z3["summary"]["smt_verified"] == 7, j_v8_z3
 
@@ -1154,7 +1154,7 @@ fn main() {
             "fn main() { var a: i64[2] = [1, 2]; bad_fill(a[..], 3); weak_void(a[..], 3); print(bad_caller(1), bad_assert(1), bad_shift(1, 1)); }\n",
             encoding="utf-8",
         )
-        r_v8_neg = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v8_neg)], capture_output=True, text=True, env=env_v6)
+        r_v8_neg = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v8_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_v8_neg = json.loads(r_v8_neg.stdout)
         assert r_v8_neg.returncode == 1 and j_v8_neg["ok"] is False, j_v8_neg
         assert j_v8_neg["summary"]["counterexamples"] == 4 and j_v8_neg["summary"]["weak_spec"] == 1, j_v8_neg
@@ -1163,14 +1163,14 @@ fn main() {
         v8_bmc = tdp / "v8_bmc.c"
         v8_lock = tdp / "v8_pos.proof.lock"
         r_v8_bmc = subprocess.run([str(exe), "verify", "--no-cache", "--freeze", str(v8_lock), "--emit-bmc", str(v8_bmc), "--unwind", "8", "--json", str(v8_pos)],
-                                  capture_output=True, text=True, env=env_v6)
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_v8_bmc = json.loads(r_v8_bmc.stdout)
         assert r_v8_bmc.returncode == 0 and v8_bmc.exists() and "__CPROVER_assume" in v8_bmc.read_text(encoding="utf-8"), j_v8_bmc
         assert j_v8_bmc["summary"]["bmc_harnesses"] >= 5 and j_v8_bmc["summary"]["bmc_unwind"] == 8, j_v8_bmc
         v8_ma_weak = tdp / "v8_ma_weak.k"
         v8_ma_weak.write_text(v8_pos.read_text(encoding="utf-8").replace("fn double_pos", "may_abort fn double_pos"), encoding="utf-8")
         r_v8_eh = subprocess.run([str(exe), "verify", "--no-cache", "--check-freeze", str(v8_lock), "--json", str(v8_ma_weak)],
-                                 capture_output=True, text=True, env=env_v6)
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_v8_eh = json.loads(r_v8_eh.stdout)
         assert r_v8_eh.returncode == 1 and "ESCAPE_HATCH" in j_v8_eh["escape_hatches"], j_v8_eh
         print("  [E2E PASS] V8 complete native formal verification (modular calls/nested loops/mutable slices/bitwise+divmod/assert/k run fallback/may_abort freeze/--emit-bmc) verified")
@@ -1277,29 +1277,29 @@ fn main() {
             "}\n",
             encoding="utf-8",
         )
-        r_v9_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v9_pos)], capture_output=True, text=True, env=env_v6)
+        r_v9_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v9_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_v9_bi = json.loads(r_v9_bi.stdout)
         assert r_v9_bi.returncode == 0 and j_v9_bi["ok"] is True and j_v9_bi["summary"]["smt_verified"] == 6 and j_v9_bi["solver"] == "builtin", j_v9_bi
-        r_v9_run = subprocess.run([str(exe), "run", str(v9_pos)], capture_output=True, text=True, env=env_v6)
+        r_v9_run = subprocess.run([str(exe), "run", str(v9_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_v9_run.returncode == 0 and r_v9_run.stdout.strip() == "3 5 1 4 4 22", f"V9 k run failed: {r_v9_run}"
-        r_v9_cl = subprocess.run([str(exe), "claims", "--only", "par_add1", "--json", str(v9_pos)], capture_output=True, text=True, env=env_v6)
+        r_v9_cl = subprocess.run([str(exe), "claims", "--only", "par_add1", "--json", str(v9_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_v9_cl.returncode == 0 and "par for proven race-free" in r_v9_cl.stdout, r_v9_cl.stdout
         if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
-            r_v9_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v9_pos)], capture_output=True, text=True, env=env_v6)
+            r_v9_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v9_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
             j_v9_z3 = json.loads(r_v9_z3.stdout)
             assert r_v9_z3.returncode == 0 and j_v9_z3["ok"] is True and j_v9_z3["summary"]["smt_verified"] == 6, j_v9_z3
 
         # V9.6 Real C11 `--emit-bmc` harness (NO `|| 1` stub!) + compile-check with clang/cc -std=c11!
         v9_bmc = tdp / "v9_bmc.c"
         r_v9_bmc = subprocess.run([str(exe), "verify", "--no-cache", "--emit-bmc", str(v9_bmc), "--unwind", "8", "--json", str(v9_pos)],
-                                  capture_output=True, text=True, env=env_v6)
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_v9_bmc = json.loads(r_v9_bmc.stdout)
         bmc_txt = v9_bmc.read_text(encoding="utf-8") if v9_bmc.exists() else ""
         assert r_v9_bmc.returncode == 0 and "k_bmc_fn_" in bmc_txt and "|| 1" not in bmc_txt and "__CPROVER_assert(" in bmc_txt, (j_v9_bmc, bmc_txt)
         c_cc = shutil.which("clang") or shutil.which("cc") or shutil.which("gcc")
         if c_cc:
             r_cc_bmc = subprocess.run([c_cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", str(v9_bmc)],
-                                      capture_output=True, text=True)
+                                      capture_output=True, text=True, encoding="utf-8", errors="replace")
             assert r_cc_bmc.returncode == 0, f"Generated BMC C11 harness failed syntax check:\n{r_cc_bmc.stderr}\n{bmc_txt}"
 
         # V9 Negative tests: buggy binary_search early return, bad struct invariant literal, ghost runtime leak, racy par for
@@ -1326,28 +1326,28 @@ fn main() {
             "fn main() { let arr: i64[2] = [1, 2]; let _ = bad_bsearch(arr[..], 1); let _ = bad_window(1, 2); }\n",
             encoding="utf-8",
         )
-        r_v9_neg = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v9_neg)], capture_output=True, text=True, env=env_v6)
+        r_v9_neg = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v9_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_v9_neg = json.loads(r_v9_neg.stdout)
         assert r_v9_neg.returncode == 1 and j_v9_neg["ok"] is False and j_v9_neg["summary"]["counterexamples"] == 2, j_v9_neg
 
         # Ghost compile-time isolation: runtime code cannot read ghost var; ghost code cannot mutate runtime var
         v9_g1 = tdp / "v9_ghost_leak.k"
         v9_g1.write_text("fn main() { ghost let g: i64 = 1; print(g); }\n", encoding="utf-8")
-        r_g1 = subprocess.run([str(exe), "check", str(v9_g1)], capture_output=True, text=True)
+        r_g1 = subprocess.run([str(exe), "check", str(v9_g1)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         assert r_g1.returncode != 0 and "ghost variable" in (r_g1.stdout + r_g1.stderr), r_g1.stderr
         v9_g2 = tdp / "v9_ghost_mut.k"
         v9_g2.write_text("fn main() { var x: i64 = 0; ghost { x = 1; } print(x); }\n", encoding="utf-8")
-        r_g2 = subprocess.run([str(exe), "check", str(v9_g2)], capture_output=True, text=True)
+        r_g2 = subprocess.run([str(exe), "check", str(v9_g2)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         assert r_g2.returncode != 0 and "ghost code cannot mutate" in (r_g2.stdout + r_g2.stderr), r_g2.stderr
 
         # Racy `par for` rejections: outer scalar mutation, zero-stride write, aliasing slice read/write
         v9_p1 = tdp / "v9_par_outer.k"
         v9_p1.write_text("fn main() { var s: i64 = 0; par for i in 0..8 { s += i; } print(s); }\n", encoding="utf-8")
-        r_p1 = subprocess.run([str(exe), "check", str(v9_p1)], capture_output=True, text=True)
+        r_p1 = subprocess.run([str(exe), "check", str(v9_p1)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         assert r_p1.returncode != 0 and "cannot mutate outer variable" in (r_p1.stdout + r_p1.stderr), r_p1.stderr
         v9_p2 = tdp / "v9_par_stride0.k"
         v9_p2.write_text("fn main() { var a: i64[8] = [0; 8]; par for i in 0..8 { a[0] = i; } print(a[0]); }\n", encoding="utf-8")
-        r_p2 = subprocess.run([str(exe), "check", str(v9_p2)], capture_output=True, text=True)
+        r_p2 = subprocess.run([str(exe), "check", str(v9_p2)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         assert r_p2.returncode != 0 and "not provably injective" in (r_p2.stdout + r_p2.stderr), r_p2.stderr
         v9_p3 = tdp / "v9_par_alias.k"
         v9_p3.write_text(
@@ -1357,7 +1357,7 @@ fn main() {
             "fn main() { var a: i64[4] = [1, 2, 3, 4]; bad_alias(a[..], a[..]); print(a[0]); }\n",
             encoding="utf-8",
         )
-        r_p3 = subprocess.run([str(exe), "check", str(v9_p3)], capture_output=True, text=True)
+        r_p3 = subprocess.run([str(exe), "check", str(v9_p3)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         assert r_p3.returncode != 0 and "may alias" in (r_p3.stdout + r_p3.stderr), r_p3.stderr
         print("  [E2E PASS] V9 100% formal verification closure (binary_search/break/continue, struct+invariant, match, ghost erasure, race-free par for, real C11 --emit-bmc) verified")
 
@@ -1367,7 +1367,7 @@ fn main() {
         # V10.1 Real C parallel/SIMD pragma emission for proven race-free `par for`
         v10_par_c = tdp / "v10_par.c"
         r_par_c = subprocess.run([str(exe), "-o", str(v10_par_c), "--standalone", str(v9_pos)],
-                                 capture_output=True, text=True, env=env_v6)
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         par_c_txt = v10_par_c.read_text(encoding="utf-8") if v10_par_c.exists() else ""
         assert r_par_c.returncode == 0 and "#pragma omp parallel for schedule(static)" in par_c_txt and "#pragma clang loop vectorize(enable)" in par_c_txt, (r_par_c.stderr, par_c_txt[:400])
 
@@ -1380,18 +1380,18 @@ fn main() {
             "fn main() { print(sq_plus1(7)); }\n",
             encoding="utf-8",
         )
-        r_nw_chk = subprocess.run([str(exe), "check", str(v10_nw_pos)], capture_output=True, text=True, env=env_v6)
+        r_nw_chk = subprocess.run([str(exe), "check", str(v10_nw_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_nw_chk.returncode == 0, f"V10 nowrap check failed: {r_nw_chk.stdout}\n{r_nw_chk.stderr}"
-        r_nw_run = subprocess.run([str(exe), "run", str(v10_nw_pos)], capture_output=True, text=True, env=env_v6)
+        r_nw_run = subprocess.run([str(exe), "run", str(v10_nw_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_nw_run.returncode == 0 and r_nw_run.stdout.strip() == "50", r_nw_run
         r_nw_cl = subprocess.run([str(exe), "claims", "--only", "sq_plus1", "--json", str(v10_nw_pos)],
-                                 capture_output=True, text=True, env=env_v6)
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_nw_cl = json.loads(r_nw_cl.stdout)
         assert r_nw_cl.returncode == 0 and j_nw_cl["functions"][0]["nowrap"] is True and "nowrap proven overflow-free" in r_nw_cl.stdout, j_nw_cl
         # Freeze lock catches removing `nowrap` qualifier
         v10_nw_lock = tdp / "v10_nowrap.lock"
         r_nw_frz = subprocess.run([str(exe), "verify", "--no-cache", "--freeze", str(v10_nw_lock), "--json", str(v10_nw_pos)],
-                                  capture_output=True, text=True, env=env_v6)
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_nw_frz.returncode == 0 and "nowrap," in v10_nw_lock.read_text(encoding="utf-8"), r_nw_frz.stdout
         v10_nw_drop = tdp / "v10_nowrap_drop.k"
         v10_nw_drop.write_text(
@@ -1402,7 +1402,7 @@ fn main() {
             encoding="utf-8",
         )
         r_nw_esc = subprocess.run([str(exe), "verify", "--no-cache", "--check-freeze", str(v10_nw_lock), "--json", str(v10_nw_drop)],
-                                  capture_output=True, text=True, env=env_v6)
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_nw_esc.returncode == 1 and "ESCAPE_HATCH" in r_nw_esc.stdout, r_nw_esc.stdout
         # Negative `nowrap fn`: unbounded `a + b` must fail closed in `k check`
         v10_nw_neg = tdp / "v10_nowrap_neg.k"
@@ -1411,7 +1411,7 @@ fn main() {
             "fn main() { print(bad_add(1, 2)); }\n",
             encoding="utf-8",
         )
-        r_nw_neg = subprocess.run([str(exe), "check", str(v10_nw_neg)], capture_output=True, text=True, env=env_v6)
+        r_nw_neg = subprocess.run([str(exe), "check", str(v10_nw_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_nw_neg.returncode != 0 and "nowrap" in (r_nw_neg.stdout + r_nw_neg.stderr), (r_nw_neg.stdout, r_nw_neg.stderr)
         # `default nowrap;` file-level directive
         v10_dnw_neg = tdp / "v10_default_nowrap_neg.k"
@@ -1421,7 +1421,7 @@ fn main() {
             "fn main() { print(bad_mul(3)); }\n",
             encoding="utf-8",
         )
-        r_dnw_neg = subprocess.run([str(exe), "check", str(v10_dnw_neg)], capture_output=True, text=True, env=env_v6)
+        r_dnw_neg = subprocess.run([str(exe), "check", str(v10_dnw_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_dnw_neg.returncode != 0 and "nowrap" in (r_dnw_neg.stdout + r_dnw_neg.stderr), (r_dnw_neg.stdout, r_dnw_neg.stderr)
 
         # V10.3 Sound Inductive `recursive fn` + V10.4 Fieldless `enum` state machine
@@ -1452,13 +1452,13 @@ fn main() {
             "}\n",
             encoding="utf-8",
         )
-        r_v10_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v10_pos)], capture_output=True, text=True, env=env_v6)
+        r_v10_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v10_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_v10_bi = json.loads(r_v10_bi.stdout)
         assert r_v10_bi.returncode == 0 and j_v10_bi["ok"] is True and j_v10_bi["summary"]["smt_verified"] == 2 and j_v10_bi["solver"] == "builtin", j_v10_bi
-        r_v10_run = subprocess.run([str(exe), "run", str(v10_pos)], capture_output=True, text=True, env=env_v6)
+        r_v10_run = subprocess.run([str(exe), "run", str(v10_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         assert r_v10_run.returncode == 0 and r_v10_run.stdout.strip() == "55 1", r_v10_run
         if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
-            r_v10_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v10_pos)], capture_output=True, text=True, env=env_v6)
+            r_v10_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v10_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
             j_v10_z3 = json.loads(r_v10_z3.stdout)
             assert r_v10_z3.returncode == 0 and j_v10_z3["ok"] is True and j_v10_z3["summary"]["smt_verified"] == 2, j_v10_z3
 
@@ -1472,11 +1472,11 @@ fn main() {
             "fn main() { print(0); }\n",
             encoding="utf-8",
         )
-        r_rnd_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v10_rec_nodec)], capture_output=True, text=True, env=env_v6)
+        r_rnd_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v10_rec_nodec)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_rnd_bi = json.loads(r_rnd_bi.stdout)
         assert r_rnd_bi.returncode == 1 and j_rnd_bi["ok"] is False and j_rnd_bi["summary"]["smt_verified"] == 0, j_rnd_bi
         if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
-            r_rnd_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v10_rec_nodec)], capture_output=True, text=True, env=env_v6)
+            r_rnd_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v10_rec_nodec)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
             j_rnd_z3 = json.loads(r_rnd_z3.stdout)
             assert r_rnd_z3.returncode == 1 and j_rnd_z3["ok"] is False and j_rnd_z3["summary"]["smt_verified"] == 0, j_rnd_z3
 
@@ -1500,11 +1500,11 @@ fn main() {
             "fn main() { print(0); }\n",
             encoding="utf-8",
         )
-        r_v10_neg_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v10_neg)], capture_output=True, text=True, env=env_v6)
+        r_v10_neg_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v10_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         j_v10_neg_bi = json.loads(r_v10_neg_bi.stdout)
         assert r_v10_neg_bi.returncode == 1 and j_v10_neg_bi["ok"] is False and j_v10_neg_bi["summary"]["counterexamples"] == 2, j_v10_neg_bi
         if shutil.which("z3") or Path("/opt/homebrew/bin/z3").exists():
-            r_v10_neg_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v10_neg)], capture_output=True, text=True, env=env_v6)
+            r_v10_neg_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v10_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
             j_v10_neg_z3 = json.loads(r_v10_neg_z3.stdout)
             assert r_v10_neg_z3.returncode == 1 and j_v10_neg_z3["ok"] is False and j_v10_neg_z3["summary"]["counterexamples"] == 2, j_v10_neg_z3
 
@@ -1512,12 +1512,12 @@ fn main() {
         assert "typedef struct {" in bmc_txt and "K_BMC_UNWIND" in bmc_txt and "/* fn binary_search */" in bmc_txt and "/* fn shift_window */" in bmc_txt, bmc_txt
         v10_bmc = tdp / "v10_bmc.c"
         r_v10_bmc = subprocess.run([str(exe), "verify", "--no-cache", "--emit-bmc", str(v10_bmc), "--unwind", "8", "--json", str(v10_pos)],
-                                   capture_output=True, text=True, env=env_v6)
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         v10_bmc_txt = v10_bmc.read_text(encoding="utf-8") if v10_bmc.exists() else ""
         assert r_v10_bmc.returncode == 0 and "/* fn tri_sum */" in v10_bmc_txt and "/* fn conn_step */" in v10_bmc_txt, v10_bmc_txt
         if c_cc:
             r_cc_v10 = subprocess.run([c_cc, "-std=c11", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", str(v10_bmc)],
-                                      capture_output=True, text=True)
+                                      capture_output=True, text=True, encoding="utf-8", errors="replace")
             assert r_cc_v10.returncode == 0, f"V10 BMC C11 failed syntax check:\n{r_cc_v10.stderr}\n{v10_bmc_txt}"
 
         # V10.6 `export fn` C ABI boundary MUST preserve runtime `requires` guard even when all internal K callers satisfy it!
@@ -1531,7 +1531,7 @@ fn main() {
         )
         v10_exp_c = tdp / "v10_export_req.c"
         r_exp_c = subprocess.run([str(exe), "-o", str(v10_exp_c), "--standalone", str(v10_exp)],
-                                 capture_output=True, text=True, env=env_v6)
+                                 capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v6)
         exp_c_txt = v10_exp_c.read_text(encoding="utf-8") if v10_exp_c.exists() else ""
         assert r_exp_c.returncode == 0 and "requires" in exp_c_txt and "safe_div" in exp_c_txt, (r_exp_c.stderr, exp_c_txt[:600])
         print("  [E2E PASS] V10 ultimate closure (par for C pragma, nowrap fn + default nowrap, sound inductive recursion + decreases, enum state machines, struct+slice+enum C11 --emit-bmc, export fn ABI requires guard) verified")
@@ -1570,13 +1570,13 @@ fn main() {
             "fn main() { print(is_even(10), \" \", is_odd(10)); }\n",
             encoding="utf-8",
         )
-        r_mpos_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_mut_pos)], capture_output=True, text=True, env=env_v11)
+        r_mpos_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_mut_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
         j_mpos_bi = json.loads(r_mpos_bi.stdout)
         assert r_mpos_bi.returncode == 0 and j_mpos_bi["ok"] is True and j_mpos_bi["summary"]["smt_verified"] == 2, j_mpos_bi
-        r_mpos_run = subprocess.run([str(exe), "run", str(v11_mut_pos)], capture_output=True, text=True, env=env_v11)
+        r_mpos_run = subprocess.run([str(exe), "run", str(v11_mut_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
         assert r_mpos_run.returncode == 0 and r_mpos_run.stdout.strip() == "true false", r_mpos_run
         if has_z3:
-            r_mpos_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_mut_pos)], capture_output=True, text=True, env=env_v11)
+            r_mpos_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_mut_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
             j_mpos_z3 = json.loads(r_mpos_z3.stdout)
             assert r_mpos_z3.returncode == 0 and j_mpos_z3["ok"] is True and j_mpos_z3["summary"]["smt_verified"] == 2, j_mpos_z3
 
@@ -1594,11 +1594,11 @@ fn main() {
             "fn main() { print(0); }\n",
             encoding="utf-8",
         )
-        r_mnd_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_mut_nodec)], capture_output=True, text=True, env=env_v11)
+        r_mnd_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_mut_nodec)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
         j_mnd_bi = json.loads(r_mnd_bi.stdout)
         assert r_mnd_bi.returncode == 1 and j_mnd_bi["ok"] is False and j_mnd_bi["summary"]["smt_verified"] == 0, j_mnd_bi
         if has_z3:
-            r_mnd_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_mut_nodec)], capture_output=True, text=True, env=env_v11)
+            r_mnd_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_mut_nodec)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
             j_mnd_z3 = json.loads(r_mnd_z3.stdout)
             assert r_mnd_z3.returncode == 1 and j_mnd_z3["ok"] is False and j_mnd_z3["summary"]["smt_verified"] == 0, j_mnd_z3
 
@@ -1618,11 +1618,11 @@ fn main() {
             "fn main() { print(0); }\n",
             encoding="utf-8",
         )
-        r_mbd_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_mut_baddec)], capture_output=True, text=True, env=env_v11)
+        r_mbd_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_mut_baddec)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
         j_mbd_bi = json.loads(r_mbd_bi.stdout)
         assert r_mbd_bi.returncode == 1 and j_mbd_bi["ok"] is False and j_mbd_bi["summary"]["counterexamples"] >= 1, j_mbd_bi
         if has_z3:
-            r_mbd_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_mut_baddec)], capture_output=True, text=True, env=env_v11)
+            r_mbd_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_mut_baddec)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
             j_mbd_z3 = json.loads(r_mbd_z3.stdout)
             assert r_mbd_z3.returncode == 1 and j_mbd_z3["ok"] is False and j_mbd_z3["summary"]["counterexamples"] >= 1, j_mbd_z3
 
@@ -1657,13 +1657,13 @@ fn main() {
             "}\n",
             encoding="utf-8",
         )
-        r_ref_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_ref_pos)], capture_output=True, text=True, env=env_v11)
+        r_ref_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_ref_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
         j_ref_bi = json.loads(r_ref_bi.stdout)
         assert r_ref_bi.returncode == 0 and j_ref_bi["ok"] is True and j_ref_bi["summary"]["smt_verified"] == 3, j_ref_bi
-        r_ref_run = subprocess.run([str(exe), "run", str(v11_ref_pos)], capture_output=True, text=True, env=env_v11)
+        r_ref_run = subprocess.run([str(exe), "run", str(v11_ref_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
         assert r_ref_run.returncode == 0 and r_ref_run.stdout.strip() == "11 4 6", r_ref_run
         if has_z3:
-            r_ref_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_ref_pos)], capture_output=True, text=True, env=env_v11)
+            r_ref_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_ref_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
             j_ref_z3 = json.loads(r_ref_z3.stdout)
             assert r_ref_z3.returncode == 0 and j_ref_z3["ok"] is True and j_ref_z3["summary"]["smt_verified"] == 3, j_ref_z3
 
@@ -1690,11 +1690,11 @@ fn main() {
             "fn main() { print(0); }\n",
             encoding="utf-8",
         )
-        r_rneg_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_ref_neg)], capture_output=True, text=True, env=env_v11)
+        r_rneg_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_ref_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
         j_rneg_bi = json.loads(r_rneg_bi.stdout)
         assert r_rneg_bi.returncode == 1 and j_rneg_bi["summary"]["counterexamples"] == 2 and j_rneg_bi["summary"]["weak_spec"] == 1, j_rneg_bi
         if has_z3:
-            r_rneg_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_ref_neg)], capture_output=True, text=True, env=env_v11)
+            r_rneg_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_ref_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
             j_rneg_z3 = json.loads(r_rneg_z3.stdout)
             assert r_rneg_z3.returncode == 1 and j_rneg_z3["summary"]["counterexamples"] == 2 and j_rneg_z3["summary"]["weak_spec"] == 1, j_rneg_z3
 
@@ -1747,13 +1747,13 @@ fn main() {
             "}\n",
             encoding="utf-8",
         )
-        r_adt_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_adt_pos)], capture_output=True, text=True, env=env_v11)
+        r_adt_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_adt_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
         j_adt_bi = json.loads(r_adt_bi.stdout)
         assert r_adt_bi.returncode == 0 and j_adt_bi["ok"] is True and j_adt_bi["summary"]["smt_verified"] == 6, j_adt_bi
-        r_adt_run = subprocess.run([str(exe), "run", str(v11_adt_pos)], capture_output=True, text=True, env=env_v11)
+        r_adt_run = subprocess.run([str(exe), "run", str(v11_adt_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
         assert r_adt_run.returncode == 0 and r_adt_run.stdout.strip() == "0 7 3", r_adt_run
         if has_z3:
-            r_adt_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_adt_pos)], capture_output=True, text=True, env=env_v11)
+            r_adt_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_adt_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
             j_adt_z3 = json.loads(r_adt_z3.stdout)
             assert r_adt_z3.returncode == 0 and j_adt_z3["ok"] is True and j_adt_z3["summary"]["smt_verified"] == 6, j_adt_z3
 
@@ -1768,11 +1768,11 @@ fn main() {
             "fn main() { print(0); }\n",
             encoding="utf-8",
         )
-        r_aneg_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_adt_neg)], capture_output=True, text=True, env=env_v11)
+        r_aneg_bi = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_adt_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
         j_aneg_bi = json.loads(r_aneg_bi.stdout)
         assert r_aneg_bi.returncode == 1 and j_aneg_bi["summary"]["counterexamples"] == 1, j_aneg_bi
         if has_z3:
-            r_aneg_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_adt_neg)], capture_output=True, text=True, env=env_v11)
+            r_aneg_z3 = subprocess.run([str(exe), "verify", "--no-cache", "--solver", "z3", "--json", str(v11_adt_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
             j_aneg_z3 = json.loads(r_aneg_z3.stdout)
             assert r_aneg_z3.returncode == 1 and j_aneg_z3["summary"]["counterexamples"] == 1, j_aneg_z3
 
@@ -1793,11 +1793,11 @@ fn main() {
             encoding="utf-8",
         )
         # Unbounded `k verify` MUST refuse loop without invariant (Unknown)
-        r_bmc_unb = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_bmc_pos)], capture_output=True, text=True, env=env_v11)
+        r_bmc_unb = subprocess.run([str(exe), "verify", "--no-cache", "--json", str(v11_bmc_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
         j_bmc_unb = json.loads(r_bmc_unb.stdout)
         assert r_bmc_unb.returncode == 1 and j_bmc_unb["ok"] is False and j_bmc_unb["summary"]["unknown"] == 1, j_bmc_unb
         # Built-in pure-K `--bmc --unwind 8` MUST pass with strictly separated `Bounded-Checked` tier!
-        r_bmc_ok = subprocess.run([str(exe), "verify", "--no-cache", "--bmc", "--unwind", "8", "--json", str(v11_bmc_pos)], capture_output=True, text=True, env=env_v11)
+        r_bmc_ok = subprocess.run([str(exe), "verify", "--no-cache", "--bmc", "--unwind", "8", "--json", str(v11_bmc_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
         j_bmc_ok = json.loads(r_bmc_ok.stdout)
         assert (
             r_bmc_ok.returncode == 0
@@ -1823,7 +1823,7 @@ fn main() {
             "fn main() { print(bad_sum_no_inv(3)); }\n",
             encoding="utf-8",
         )
-        r_bmc_neg = subprocess.run([str(exe), "verify", "--no-cache", "--bmc", "--unwind", "8", "--json", str(v11_bmc_neg)], capture_output=True, text=True, env=env_v11)
+        r_bmc_neg = subprocess.run([str(exe), "verify", "--no-cache", "--bmc", "--unwind", "8", "--json", str(v11_bmc_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v11)
         j_bmc_neg = json.loads(r_bmc_neg.stdout)
         assert r_bmc_neg.returncode == 1 and j_bmc_neg["ok"] is False and j_bmc_neg["summary"]["counterexamples"] == 1, j_bmc_neg
 
@@ -1903,7 +1903,7 @@ fn main() {
         r_v12_mut_run = run([str(exe), "run", str(v12_mut_pos)])
         assert r_v12_mut_run.returncode == 0 and r_v12_mut_run.stdout.decode().strip() == "12 0 7", (r_v12_mut_run.stdout, r_v12_mut_run.stderr)
         for slv in v12_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_mut_pos)], capture_output=True, text=True, env=env_v12)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_mut_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 6 and j_v["summary"]["counterexamples"] == 0, (slv, j_v)
 
@@ -1934,7 +1934,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in v12_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--only", "bogus_", "--json", str(v12_mut_neg)], capture_output=True, text=True, env=env_v12)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--only", "bogus_", "--json", str(v12_mut_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 2 and j_v["summary"]["smt_verified"] == 0, (slv, j_v)
 
@@ -1958,7 +1958,7 @@ fn main() {
         r_v12_gen_run = run([str(exe), "run", str(v12_gen_pos)])
         assert r_v12_gen_run.returncode == 0 and r_v12_gen_run.stdout.decode().strip() == "500 100", (r_v12_gen_run.stdout, r_v12_gen_run.stderr)
         for slv in v12_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_gen_pos)], capture_output=True, text=True, env=env_v12)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_gen_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
 
@@ -1976,7 +1976,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in v12_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_gen_neg)], capture_output=True, text=True, env=env_v12)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_gen_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1 and j_v["summary"]["smt_verified"] == 0, (slv, j_v)
 
@@ -2013,7 +2013,7 @@ fn main() {
         r_v12_c_run = run([str(exe), "run", str(v12_const)])
         assert r_v12_c_run.returncode == 0 and r_v12_c_run.stdout.decode().strip() == "200", (r_v12_c_run.stdout, r_v12_c_run.stderr)
         for slv in v12_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_const)], capture_output=True, text=True, env=env_v12)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_const)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
 
@@ -2041,7 +2041,7 @@ fn main() {
         r_v12_se_run = run([str(exe), "run", str(v12_st_enum)])
         assert r_v12_se_run.returncode == 0 and r_v12_se_run.stdout.decode().strip() == "1", (r_v12_se_run.stdout, r_v12_se_run.stderr)
         for slv in v12_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_st_enum)], capture_output=True, text=True, env=env_v12)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_st_enum)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
 
@@ -2057,7 +2057,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in v12_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_st_enum_neg)], capture_output=True, text=True, env=env_v12)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_st_enum_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
 
@@ -2083,7 +2083,7 @@ fn main() {
         r_v12_fx_run = run([str(exe), "run", str(v12_fixed)])
         assert r_v12_fx_run.returncode == 0 and r_v12_fx_run.stdout.decode().strip() == "10 2", (r_v12_fx_run.stdout, r_v12_fx_run.stderr)
         for slv in v12_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_fixed)], capture_output=True, text=True, env=env_v12)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_fixed)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 2, (slv, j_v)
 
@@ -2097,7 +2097,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in v12_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_fixed_neg)], capture_output=True, text=True, env=env_v12)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v12_fixed_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v12)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
 
@@ -2132,7 +2132,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in v13_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_alias_neg)], capture_output=True, text=True, env=env_v13)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_alias_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v13)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["unknown"] == 2 and j_v["summary"]["smt_verified"] == 0, (slv, j_v)
             assert "requires distinct" in r_v.stdout, (slv, r_v.stdout)
@@ -2186,7 +2186,7 @@ fn main() {
         r_v13_run = run([str(exe), "run", str(v13_distinct_pos)])
         assert r_v13_run.returncode == 0 and r_v13_run.stdout.decode().strip() == "2 3 7 15 10", (r_v13_run.stdout, r_v13_run.stderr)
         for slv in v13_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_distinct_pos)], capture_output=True, text=True, env=env_v13)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_distinct_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v13)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 6, (slv, j_v)
 
@@ -2236,7 +2236,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in v13_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--only", "call_bad_", "--json", str(v13_pure_neg)], capture_output=True, text=True, env=env_v13)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--only", "call_bad_", "--json", str(v13_pure_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v13)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 2 and j_v["summary"]["smt_verified"] == 0, (slv, j_v)
 
@@ -2253,7 +2253,7 @@ fn main() {
         r_v13_p_run = run([str(exe), "run", str(v13_pure_pos)])
         assert r_v13_p_run.returncode == 0 and r_v13_p_run.stdout.decode().strip() == "5", (r_v13_p_run.stdout, r_v13_p_run.stderr)
         for slv in v13_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_pure_pos)], capture_output=True, text=True, env=env_v13)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_pure_pos)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v13)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
 
@@ -2280,7 +2280,7 @@ fn main() {
         r_v13_dm_run = run([str(exe), "run", str(v13_divmod)])
         assert r_v13_dm_run.returncode == 0 and r_v13_dm_run.stdout.decode().strip() == "4 3", (r_v13_dm_run.stdout, r_v13_dm_run.stderr)
         for slv in v13_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_divmod)], capture_output=True, text=True, env=env_v13)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_divmod)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v13)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 2, (slv, j_v)
 
@@ -2294,7 +2294,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in v13_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_divmod_neg)], capture_output=True, text=True, env=env_v13)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_divmod_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v13)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
 
@@ -2307,7 +2307,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in v13_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_optref_neg)], capture_output=True, text=True, env=env_v13)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v13_optref_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v13)
             j_v = json.loads(r_v.stdout)
             assert j_v["summary"]["smt_verified"] == 0, (slv, j_v)
 
@@ -2356,7 +2356,7 @@ fn main() {
         r_v14_opt_run = run([str(exe), "run", str(v14_opt)])
         assert r_v14_opt_run.returncode == 0 and r_v14_opt_run.stdout.decode().strip() == "41 7 42 7", (r_v14_opt_run.stdout, r_v14_opt_run.stderr)
         for slv in v14_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_opt)], capture_output=True, text=True, env=env_v14)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_opt)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v14)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 4, (slv, j_v)
 
@@ -2370,7 +2370,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in v14_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_opt_neg)], capture_output=True, text=True, env=env_v14)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_opt_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v14)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
 
@@ -2402,7 +2402,7 @@ fn main() {
         r_v14_mr_run = run([str(exe), "run", str(v14_mret)])
         assert r_v14_mr_run.returncode == 0 and r_v14_mr_run.stdout.decode().strip() == "7 true 0 false 5", (r_v14_mr_run.stdout, r_v14_mr_run.stderr)
         for slv in v14_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_mret)], capture_output=True, text=True, env=env_v14)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_mret)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v14)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 2, (slv, j_v)
 
@@ -2420,7 +2420,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in v14_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_mret_neg)], capture_output=True, text=True, env=env_v14)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_mret_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v14)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
 
@@ -2448,7 +2448,7 @@ fn main() {
         r_v14_w_run = run([str(exe), "run", str(v14_wrap)])
         assert r_v14_w_run.returncode == 0 and r_v14_w_run.stdout.decode().strip() == "true false false 1", (r_v14_w_run.stdout, r_v14_w_run.stderr)
         for slv in v14_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_wrap)], capture_output=True, text=True, env=env_v14)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v14_wrap)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v14)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 2, (slv, j_v)
 
@@ -2507,7 +2507,7 @@ fn main() {
         r_v15_n_run = run([str(exe), "run", str(v15_nested)])
         assert r_v15_n_run.returncode == 0 and r_v15_n_run.stdout.decode().strip() == "15 45 9", (r_v15_n_run.stdout, r_v15_n_run.stderr)
         for slv in v15_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v15_nested)], capture_output=True, text=True, env=env_v15)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v15_nested)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v15)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 4, (slv, j_v)
 
@@ -2523,7 +2523,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in v15_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v15_nested_neg)], capture_output=True, text=True, env=env_v15)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v15_nested_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v15)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] == 1, (slv, j_v)
 
@@ -2561,7 +2561,7 @@ fn main() {
         r_v15_s_run = run([str(exe), "run", str(v15_sub)])
         assert r_v15_s_run.returncode == 0 and r_v15_s_run.stdout.decode().strip() == "2 11 22", (r_v15_s_run.stdout, r_v15_s_run.stderr)
         for slv in v15_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v15_sub)], capture_output=True, text=True, env=env_v15)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v15_sub)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v15)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 3, (slv, j_v)
 
@@ -2580,7 +2580,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in v15_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v15_sub_neg)], capture_output=True, text=True, env=env_v15)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v15_sub_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v15)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 1 and j_v["ok"] is False and j_v["summary"]["counterexamples"] >= 1, (slv, j_v)
 
@@ -2615,7 +2615,7 @@ fn main() {
         )
         r_v15_h_run = run([str(exe), "run", str(v15_houdini)])
         assert r_v15_h_run.returncode == 0 and r_v15_h_run.stdout.decode().strip() == "2 9 9", (r_v15_h_run.stdout, r_v15_h_run.stderr)
-        r_v15_h = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v15_houdini)], capture_output=True, text=True, env=env_v15)
+        r_v15_h = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v15_houdini)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v15)
         j_v15_h = json.loads(r_v15_h.stdout)
         assert r_v15_h.returncode == 0 and j_v15_h["ok"] is True and j_v15_h["summary"]["smt_verified"] == 2, j_v15_h
 
@@ -2663,15 +2663,15 @@ fn main() {
             encoding="utf-8",
         )
         for slv in (("builtin", "z3") if has_z3_v16 else ("builtin",)):
-            r_f = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v16_flt)], capture_output=True, text=True, env=env_v16)
+            r_f = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v16_flt)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v16)
             j_f = json.loads(r_f.stdout)
             assert r_f.returncode == 0 and j_f["ok"] is True and j_f["summary"]["smt_verified"] == 2, (slv, j_f)
             # Negative S-025a: unguarded float param (missing finite bounds -> NaN/Inf risk) must fail closed Unknown!
-            r_u = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v16_flt_unb)], capture_output=True, text=True, env=env_v16)
+            r_u = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v16_flt_unb)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v16)
             j_u = json.loads(r_u.stdout)
             assert r_u.returncode == 1 and j_u["ok"] is False and j_u["summary"]["unknown"] >= 1, (slv, j_u)
             # Negative S-025b: float division by zero must be caught as Counterexample!
-            r_d0 = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v16_flt_div0)], capture_output=True, text=True, env=env_v16)
+            r_d0 = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v16_flt_div0)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v16)
             j_d0 = json.loads(r_d0.stdout)
             assert r_d0.returncode == 1 and j_d0["ok"] is False and j_d0["summary"]["counterexamples"] >= 1, (slv, j_d0)
 
@@ -2687,7 +2687,7 @@ fn main() {
         )
         sarif_ok = tdp / "ok.sarif.json"
         cert_ok = tdp / "ok.cert.json"
-        r_sc = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", "--sarif", str(sarif_ok), "--proof-cert", str(cert_ok), str(v16_ok)], capture_output=True, text=True, env=env_v16)
+        r_sc = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", "--sarif", str(sarif_ok), "--proof-cert", str(cert_ok), str(v16_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v16)
         j_sc = json.loads(r_sc.stdout)
         assert r_sc.returncode == 0 and j_sc["ok"] is True and j_sc["summary"]["sarif_written"] == str(sarif_ok) and j_sc["summary"]["proof_cert_written"] == str(cert_ok), j_sc
         sarif_doc = json.loads(sarif_ok.read_text(encoding="utf-8"))
@@ -2714,7 +2714,7 @@ fn main() {
         )
         sarif_bad = tdp / "bad.sarif.json"
         cert_bad = tdp / "bad.cert.json"
-        r_sb = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", "--sarif", str(sarif_bad), "--proof-cert", str(cert_bad), str(v16_bad)], capture_output=True, text=True, env=env_v16)
+        r_sb = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", "--sarif", str(sarif_bad), "--proof-cert", str(cert_bad), str(v16_bad)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v16)
         assert r_sb.returncode == 1 and not cert_bad.exists(), (r_sb.stdout, cert_bad.exists())
         sarif_bdoc = json.loads(sarif_bad.read_text(encoding="utf-8"))
         assert sarif_bdoc["version"] == "2.1.0" and len(sarif_bdoc["runs"][0]["results"]) >= 1, sarif_bdoc
@@ -2732,10 +2732,10 @@ fn main() {
             "fn main() { let _ = double_pos(3); }\n",
             encoding="utf-8",
         )
-        r_dir_ok = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--dir", str(bdir)], capture_output=True, text=True, env=env_v16)
+        r_dir_ok = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--dir", str(bdir)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v16)
         assert r_dir_ok.returncode == 0, (r_dir_ok.stdout, r_dir_ok.stderr)
         (bdir / "c_bad.k").write_text(v16_bad.read_text(encoding="utf-8"), encoding="utf-8")
-        r_dir_bad = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--dir", str(bdir)], capture_output=True, text=True, env=env_v16)
+        r_dir_bad = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--dir", str(bdir)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v16)
         assert r_dir_bad.returncode == 1, (r_dir_bad.stdout, r_dir_bad.stderr)
 
         print("  [E2E PASS] V16 formal verification (S-025/S-026 finite-float, --sarif 2.1.0, --proof-cert SHA-256, --dir batch) verified")
@@ -2783,7 +2783,7 @@ fn main() {
         r_v17_run = run([str(exe), "run", "--no-bce", str(v17_ok)])
         assert r_v17_run.returncode == 0 and r_v17_run.stdout.decode().strip() == "4.0 5.0 8.0", (r_v17_run.stdout, r_v17_run.stderr)
         for slv in v17_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v17_ok)], capture_output=True, text=True, env=env_v17)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v17_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v17)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 5, (slv, j_v)
         print("  [E2E PASS] V17 pure-K zero-dependency builtin finite-float + float struct invariants verified")
@@ -2829,7 +2829,7 @@ fn main() {
         r_v18_run = run([str(exe), "run", str(v18_ok)])
         assert r_v18_run.returncode == 0 and r_v18_run.stdout.decode().strip() == "2 0 42 2", (r_v18_run.stdout, r_v18_run.stderr)
         for slv in v18_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v18_ok)], capture_output=True, text=True, env=env_v18)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v18_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v18)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 4, (slv, j_v)
 
@@ -2849,7 +2849,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in v18_solvers:
-            r_vn = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v18_neg)], capture_output=True, text=True, env=env_v18)
+            r_vn = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(v18_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v18)
             j_vn = json.loads(r_vn.stdout)
             assert r_vn.returncode == 1 and j_vn["ok"] is False and j_vn["summary"]["counterexamples"] == 2, (slv, j_vn)
         print("  [E2E PASS] V18 growable/bounded containers, fixed-array struct fields, and SoA struct slices verified")
@@ -2891,7 +2891,7 @@ fn main() {
         )
         r_v19_run = run([str(exe), "run", str(v19_ok)])
         assert r_v19_run.returncode == 0 and r_v19_run.stdout.decode().strip() == "12 4 0 true", (r_v19_run.stdout, r_v19_run.stderr)
-        r_v19_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v19_ok)], capture_output=True, text=True, env=env_v19)
+        r_v19_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v19_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v19)
         j_v19_bi = json.loads(r_v19_bi.stdout)
         assert r_v19_bi.returncode == 0 and j_v19_bi["ok"] is True and j_v19_bi["summary"]["smt_verified"] == 4, j_v19_bi
 
@@ -2909,7 +2909,7 @@ fn main() {
             "fn main() { let _ = bad_shift(4, 1); if false { let _ = nonterm_while(1); } }\n",
             encoding="utf-8",
         )
-        r_v19_neg = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v19_neg)], capture_output=True, text=True, env=env_v19)
+        r_v19_neg = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v19_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v19)
         j_v19_neg = json.loads(r_v19_neg.stdout)
         assert r_v19_neg.returncode == 1 and j_v19_neg["ok"] is False and j_v19_neg["summary"]["counterexamples"] == 2, j_v19_neg
         print("  [E2E PASS] V19 while-Houdini, variable shifts/bitwise, composite struct eq, and negative fail-closed verified")
@@ -2933,25 +2933,25 @@ fn main() {
         smt2_dir = tdp / "v20_smt2"
         r_emit = subprocess.run(
             [str(exe), "verify", "--solver", "builtin", "--no-cache", "--proof-cert", str(cert_path), "--emit-smt2", str(smt2_dir), "--json", str(v20_src)],
-            capture_output=True, text=True, env=env_v20,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v20,
         )
         j_emit = json.loads(r_emit.stdout)
         smt2_files = sorted(smt2_dir.glob("*.smt2"))
         assert r_emit.returncode == 0 and j_emit["ok"] is True and cert_path.exists() and len(smt2_files) >= 1 and j_emit["summary"]["smt2_emitted"] >= 1, (j_emit, smt2_files)
         # Offline verification succeeds with zero solver invocation
-        r_chk_ok = subprocess.run([str(exe), "verify", "--verify-cert", str(cert_path), "--json", str(v20_src)], capture_output=True, text=True, env=env_v20)
+        r_chk_ok = subprocess.run([str(exe), "verify", "--verify-cert", str(cert_path), "--json", str(v20_src)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v20)
         j_chk_ok = json.loads(r_chk_ok.stdout)
         assert r_chk_ok.returncode == 0 and j_chk_ok["ok"] is True and j_chk_ok["cert_verified"] is True, j_chk_ok
         # Tampered certificate JSON MUST fail closed
         bad_cert = tdp / "v20_bad.cert.json"
         bad_cert.write_text(cert_path.read_text(encoding="utf-8").replace('"smt_verified":1', '"smt_verified":2'), encoding="utf-8")
-        r_chk_bad = subprocess.run([str(exe), "verify", "--verify-cert", str(bad_cert), "--json", str(v20_src)], capture_output=True, text=True, env=env_v20)
+        r_chk_bad = subprocess.run([str(exe), "verify", "--verify-cert", str(bad_cert), "--json", str(v20_src)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v20)
         j_chk_bad = json.loads(r_chk_bad.stdout)
         assert r_chk_bad.returncode == 1 and j_chk_bad["ok"] is False and j_chk_bad["cert_verified"] is False, j_chk_bad
         # Tampered source file MUST fail closed
         bad_src = tdp / "v20_tampered.k"
         bad_src.write_text(v20_src.read_text(encoding="utf-8") + "\n// tampered\n", encoding="utf-8")
-        r_chk_src = subprocess.run([str(exe), "verify", "--verify-cert", str(cert_path), "--json", str(bad_src)], capture_output=True, text=True, env=env_v20)
+        r_chk_src = subprocess.run([str(exe), "verify", "--verify-cert", str(cert_path), "--json", str(bad_src)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v20)
         j_chk_src = json.loads(r_chk_src.stdout)
         assert r_chk_src.returncode == 1 and j_chk_src["ok"] is False and j_chk_src["cert_verified"] is False, j_chk_src
         # External audit: if z3 is on PATH, every emitted .smt2 script must independently reproduce
@@ -2959,7 +2959,7 @@ fn main() {
         z3_on_path = shutil.which("z3")
         if z3_on_path:
             for sf in smt2_files:
-                rz = subprocess.run([z3_on_path, str(sf)], capture_output=True, text=True)
+                rz = subprocess.run([z3_on_path, str(sf)], capture_output=True, text=True, encoding="utf-8", errors="replace")
                 assert "K_WITNESS\nsat\n" in rz.stdout and "K_MUTANT\nsat\n" in rz.stdout and "K_PROOF\nunsat\n" in rz.stdout, (sf, rz.stdout, rz.stderr)
         print("  [E2E PASS] V20 offline --verify-cert (valid + tamper/source-drift detection) and --emit-smt2 audit export verified")
 
@@ -3028,7 +3028,7 @@ fn main() {
         )
         r_v21_run = run([str(exe), "run", str(v21_ok)])
         assert r_v21_run.returncode == 0 and r_v21_run.stdout.decode().strip() == "5 11 2 1 11", (r_v21_run.stdout, r_v21_run.stderr)
-        r_v21_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v21_ok)], capture_output=True, text=True, env=env_v21)
+        r_v21_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v21_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v21)
         j_v21_bi = json.loads(r_v21_bi.stdout)
         assert r_v21_bi.returncode == 0 and j_v21_bi["ok"] is True and j_v21_bi["summary"]["smt_verified"] == 7, j_v21_bi
         v21_neg = tdp / "v21_neg.k"
@@ -3038,7 +3038,7 @@ fn main() {
             "fn main() { var c = C { v: 5 }; bad_defer(c); }\n",
             encoding="utf-8",
         )
-        r_v21_neg = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v21_neg)], capture_output=True, text=True, env=env_v21)
+        r_v21_neg = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v21_neg)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v21)
         j_v21_neg = json.loads(r_v21_neg.stdout)
         assert r_v21_neg.returncode == 1 and j_v21_neg["ok"] is False, j_v21_neg
         print("  [E2E PASS] V21 defer LIFO, void early return, guard, value blocks, and incdec targets verified")
@@ -3095,7 +3095,7 @@ fn main() {
         )
         r_v22_run = run([str(exe), "run", str(v22_ok)])
         assert r_v22_run.returncode == 0 and r_v22_run.stdout.decode().strip() == "2 -1 7 7 1", (r_v22_run.stdout, r_v22_run.stderr)
-        r_v22_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v22_ok)], capture_output=True, text=True, env=env_v22)
+        r_v22_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v22_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v22)
         j_v22_bi = json.loads(r_v22_bi.stdout)
         assert r_v22_bi.returncode == 0 and j_v22_bi["ok"] is True and j_v22_bi["summary"]["smt_verified"] == 5, j_v22_bi
         print("  [E2E PASS] V22 2-var nested sortedness, binary-search exact absence, swap frame, and spec fn verified")
@@ -3138,7 +3138,7 @@ fn main() {
         )
         r_v23_run = run([str(exe), "run", str(v23_ok)])
         assert r_v23_run.returncode == 0 and r_v23_run.stdout.decode().strip() == "7500 5 -6 1 true", (r_v23_run.stdout, r_v23_run.stderr)
-        r_v23_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v23_ok)], capture_output=True, text=True, env=env_v23)
+        r_v23_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(v23_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v23)
         j_v23_bi = json.loads(r_v23_bi.stdout)
         assert r_v23_bi.returncode == 0 and j_v23_bi["ok"] is True and j_v23_bi["summary"]["smt_verified"] == 5, j_v23_bi
         print("  [E2E PASS] V23 scaled-ratio div, Kalman gain, smoothstep SOS, min/max/abs/clamp, and ~x verified")
@@ -3169,7 +3169,7 @@ fn main() {
         )
         sarif_p = tdp / "v24.sarif"
         r_v24_bad = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--sarif", str(sarif_p), "--stats", "--json", str(v24_bad)],
-                                   capture_output=True, text=True, env=env_v24)
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v24)
         j_v24_bad = json.loads(r_v24_bad.stdout)
         assert r_v24_bad.returncode == 1 and j_v24_bad["ok"] is False and j_v24_bad["summary"]["stats"]["total_obligations"] == 2, j_v24_bad
         s_doc = json.loads(sarif_p.read_text(encoding="utf-8"))
@@ -3178,11 +3178,11 @@ fn main() {
         z3_on_path = shutil.which("z3")
         if z3_on_path:
             r_cc = subprocess.run([str(exe), "verify", "--cross-check", "--stats", "--no-cache", "--json", str(v24_ok)],
-                                  capture_output=True, text=True, env=env_v24)
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v24)
             j_cc = json.loads(r_cc.stdout)
             assert r_cc.returncode == 0 and j_cc["ok"] is True and j_cc["summary"]["cross_checked"] == 1 and j_cc["summary"]["cross_disagreements"] == 0, j_cc
             r_cc_bad = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(v24_bad)],
-                                      capture_output=True, text=True, env=env_v24)
+                                      capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_v24)
             j_cc_bad = json.loads(r_cc_bad.stdout)
             assert r_cc_bad.returncode == 1 and j_cc_bad["ok"] is False and j_cc_bad["summary"]["counterexamples"] == 1, j_cc_bad
         print("  [E2E PASS] V24 --cross-check, rich SARIF 2.1.0 witness traces, and --stats verified")
@@ -3213,27 +3213,48 @@ fn main() {
         r_s36_run = run([str(exe), "run", str(s36_ok)])
         assert r_s36_run.returncode == 0 and r_s36_run.stdout.decode().strip() == "2 3 4", (r_s36_run.stdout, r_s36_run.stderr)
         r_s36_bi = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(s36_ok)],
-                                  capture_output=True, text=True, env=env_s36)
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s36)
         j_s36_bi = json.loads(r_s36_bi.stdout)
         assert r_s36_bi.returncode == 0 and j_s36_bi["ok"] is True and j_s36_bi["summary"]["smt_verified"] == 3, j_s36_bi
+        # Under K's Euclidean `%` (`docs/k_spec.md`), `0 <= a % b < b` holds even when `a < 0`,
+        # whereas `a % b <= a` fails when `a < 0` (e.g. `-1 % 3 == 2 > -1`).
+        s36_neg_ok = tdp / "s36_neg_ok.k"
+        s36_neg_ok.write_text(
+            "fn mod_neg_euclid(a: i64, b: i64) -> i64\n"
+            "    requires -10 <= a && a <= 10 && 1 <= b && b <= 5\n"
+            "    ensures nonneg: 0 <= result && result < b\n"
+            "{ return a % b; }\n"
+            "fn main() { print(mod_neg_euclid(-1, 3)); }\n",
+            encoding="utf-8",
+        )
+        r_s36_nok_run = run([str(exe), "run", str(s36_neg_ok)])
+        assert r_s36_nok_run.returncode == 0 and r_s36_nok_run.stdout.decode().strip() == "2", r_s36_nok_run
+        r_s36_nok = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(s36_neg_ok)],
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s36)
+        j_s36_nok = json.loads(r_s36_nok.stdout)
+        assert r_s36_nok.returncode == 0 and j_s36_nok["ok"] is True and j_s36_nok["summary"]["smt_verified"] == 1, j_s36_nok
         s36_bad = tdp / "s36_bad.k"
         s36_bad.write_text(
             "fn mod_neg_unsound(a: i64, b: i64) -> i64\n"
             "    requires -10 <= a && a <= 10 && 1 <= b && b <= 5\n"
-            "    ensures nonneg: result >= 0\n"
+            "    ensures le_a: result <= a\n"
             "{ return a % b; }\n"
-            "fn main() { print(mod_neg_unsound(3, 2)); }\n",
+            "fn main() { print(mod_neg_unsound(-1, 3)); }\n",
             encoding="utf-8",
         )
         r_s36_bad = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--json", str(s36_bad)],
-                                   capture_output=True, text=True, env=env_s36)
+                                   capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s36)
         j_s36_bad = json.loads(r_s36_bad.stdout)
         assert r_s36_bad.returncode == 1 and j_s36_bad["ok"] is False and j_s36_bad["summary"]["counterexamples"] == 1, j_s36_bad
         if shutil.which("z3"):
             r_s36_cc = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(s36_ok)],
-                                      capture_output=True, text=True, env=env_s36)
+                                      capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s36)
             j_s36_cc = json.loads(r_s36_cc.stdout)
             assert r_s36_cc.returncode == 0 and j_s36_cc["ok"] is True and j_s36_cc["summary"]["cross_checked"] == 3 and j_s36_cc["summary"]["cross_disagreements"] == 0, j_s36_cc
+            r_s36_cc2 = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(s36_neg_ok)],
+                                       capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s36)
+            j_s36_cc2 = json.loads(r_s36_cc2.stdout)
+            assert r_s36_cc2.returncode == 0 and j_s36_cc2["ok"] is True and j_s36_cc2["summary"]["cross_disagreements"] == 0, j_s36_cc2
         print("  [E2E PASS] S-036 symbolic positive-divisor remainder bounds (VN_MOD) verified on builtin & z3")
 
     # 30. S-037 Modular Lemmas (`proof fn` & inductive `recursive proof fn` + zero runtime overhead)
@@ -3272,11 +3293,11 @@ fn main() {
         r_s37_run = run([str(exe), "run", str(s37_ok)])
         assert r_s37_run.returncode == 0 and r_s37_run.stdout.decode().strip() == "42", (r_s37_run.stdout, r_s37_run.stderr)
         for slv in s37_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s37_ok)], capture_output=True, text=True, env=env_s37)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s37_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s37)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 3, (slv, j_v)
         if has_z3:
-            r_cc = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(s37_ok)], capture_output=True, text=True, env=env_s37)
+            r_cc = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(s37_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s37)
             j_cc = json.loads(r_cc.stdout)
             assert r_cc.returncode == 0 and j_cc["summary"]["cross_checked"] == 3 and j_cc["summary"]["cross_disagreements"] == 0, j_cc
 
@@ -3284,14 +3305,14 @@ fn main() {
         s37_weak = tdp / "s37_weak.k"
         s37_weak.write_text("proof fn taut(x: int) ensures t: x == x {}\nfn main() {}\n", encoding="utf-8")
         for slv in s37_solvers:
-            r_w = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s37_weak)], capture_output=True, text=True, env=env_s37)
+            r_w = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s37_weak)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s37)
             j_w = json.loads(r_w.stdout)
             assert r_w.returncode == 1 and j_w["summary"]["weak_spec"] == 1, (slv, j_w)
 
         # Negative 2: calling `proof fn` from runtime code fails compilation
         s37_rt = tdp / "s37_rt.k"
         s37_rt.write_text("proof fn lem(x: int) ensures ok: x * x >= 0 {}\nfn main() { lem(3); }\n", encoding="utf-8")
-        r_rt = subprocess.run([str(exe), "check", str(s37_rt)], capture_output=True, text=True, env=env_s37)
+        r_rt = subprocess.run([str(exe), "check", str(s37_rt)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s37)
         assert r_rt.returncode != 0 and "proof fn" in (r_rt.stdout + r_rt.stderr), (r_rt.returncode, r_rt.stderr)
 
         # Negative 3: missing `decreases` on `recursive proof fn` fails closed
@@ -3304,7 +3325,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in s37_solvers:
-            r_nd = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s37_nodec)], capture_output=True, text=True, env=env_s37)
+            r_nd = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s37_nodec)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s37)
             j_nd = json.loads(r_nd.stdout)
             assert r_nd.returncode == 1 and j_nd["ok"] is False, (slv, j_nd)
         print("  [E2E PASS] S-037 proof fn lemmas, induction, Weak-Spec & runtime rejection verified")
@@ -3341,11 +3362,11 @@ fn main() {
         r_s38_run = run([str(exe), "run", str(s38_ok)])
         assert r_s38_run.returncode == 0 and r_s38_run.stdout.decode().strip() == "42", (r_s38_run.stdout, r_s38_run.stderr)
         for slv in s38_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s38_ok)], capture_output=True, text=True, env=env_s38)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s38_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s38)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 2, (slv, j_v)
         if has_z3:
-            r_cc = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(s38_ok)], capture_output=True, text=True, env=env_s38)
+            r_cc = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(s38_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s38)
             j_cc = json.loads(r_cc.stdout)
             assert r_cc.returncode == 0 and j_cc["summary"]["cross_checked"] == 2 and j_cc["summary"]["cross_disagreements"] == 0, j_cc
 
@@ -3358,7 +3379,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in s38_solvers:
-            r_h = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s38_hidden)], capture_output=True, text=True, env=env_s38)
+            r_h = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s38_hidden)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s38)
             j_h = json.loads(r_h.stdout)
             assert r_h.returncode == 1 and j_h["summary"]["counterexamples"] == 1, (slv, j_h)
 
@@ -3377,7 +3398,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in s38_solvers:
-            r_l = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s38_leak)], capture_output=True, text=True, env=env_s38)
+            r_l = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s38_leak)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s38)
             j_l = json.loads(r_l.stdout)
             assert r_l.returncode == 1 and j_l["summary"]["counterexamples"] == 1, (slv, j_l)
         print("  [E2E PASS] S-038 prove(...) by isolation, opaque/reveal & broadcast use verified")
@@ -3400,7 +3421,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in s39_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s39_ok)], capture_output=True, text=True, env=env_s39)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s39_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s39)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 1, (slv, j_v)
 
@@ -3412,7 +3433,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in s39_solvers:
-            r_bn = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s39_bad_nat)], capture_output=True, text=True, env=env_s39)
+            r_bn = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s39_bad_nat)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s39)
             j_bn = json.loads(r_bn.stdout)
             assert r_bn.returncode == 1 and j_bn["summary"]["counterexamples"] == 1, (slv, j_bn)
 
@@ -3420,7 +3441,7 @@ fn main() {
         for mty in ("int", "nat"):
             s39_rt = tdp / f"s39_rt_{mty}.k"
             s39_rt.write_text(f"fn bad_rt(x: {mty}) -> i64 {{ return 0; }}\nfn main() {{}}\n", encoding="utf-8")
-            r_rt = subprocess.run([str(exe), "check", str(s39_rt)], capture_output=True, text=True, env=env_s39)
+            r_rt = subprocess.run([str(exe), "check", str(s39_rt)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s39)
             assert r_rt.returncode != 0, (mty, r_rt.returncode, r_rt.stderr)
 
         # Freeze lock detects modifier tampering (`opaque` removed or `proof` changed)
@@ -3432,9 +3453,9 @@ fn main() {
             "fn main() {}\n",
             encoding="utf-8",
         )
-        r_f1 = subprocess.run([str(exe), "verify", "--solver", "builtin", "--freeze", str(s39_lock), str(s39_frz)], capture_output=True, text=True, env=env_s39)
+        r_f1 = subprocess.run([str(exe), "verify", "--solver", "builtin", "--freeze", str(s39_lock), str(s39_frz)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s39)
         assert r_f1.returncode == 0, (r_f1.stdout, r_f1.stderr)
-        r_f2 = subprocess.run([str(exe), "verify", "--solver", "builtin", "--check-freeze", str(s39_lock), str(s39_frz)], capture_output=True, text=True, env=env_s39)
+        r_f2 = subprocess.run([str(exe), "verify", "--solver", "builtin", "--check-freeze", str(s39_lock), str(s39_frz)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s39)
         assert r_f2.returncode == 0, (r_f2.stdout, r_f2.stderr)
         s39_frz.write_text(
             "spec fn f(x: int) -> int { return x + 1; }\n"
@@ -3442,7 +3463,7 @@ fn main() {
             "fn main() {}\n",
             encoding="utf-8",
         )
-        r_f3 = subprocess.run([str(exe), "verify", "--solver", "builtin", "--check-freeze", str(s39_lock), str(s39_frz)], capture_output=True, text=True, env=env_s39)
+        r_f3 = subprocess.run([str(exe), "verify", "--solver", "builtin", "--check-freeze", str(s39_lock), str(s39_frz)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s39)
         assert r_f3.returncode != 0, "freeze check must catch removal of opaque modifier"
         print("  [E2E PASS] S-039 unbounded int/nat, checked nat cast, runtime rejection & freeze lock verified")
 
@@ -3477,11 +3498,11 @@ fn main() {
             encoding="utf-8",
         )
         for slv in s40_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s40_ok)], capture_output=True, text=True, env=env_s40)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s40_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s40)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 3, (slv, j_v)
         if has_z3:
-            r_cc = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(s40_ok)], capture_output=True, text=True, env=env_s40)
+            r_cc = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(s40_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s40)
             j_cc = json.loads(r_cc.stdout)
             assert r_cc.returncode == 0 and j_cc["summary"]["cross_checked"] == 3 and j_cc["summary"]["cross_disagreements"] == 0, j_cc
 
@@ -3494,7 +3515,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in s40_solvers:
-            r_bc = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s40_bad_c)], capture_output=True, text=True, env=env_s40)
+            r_bc = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s40_bad_c)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s40)
             j_bc = json.loads(r_bc.stdout)
             assert r_bc.returncode == 1 and j_bc["ok"] is False, (slv, j_bc)
 
@@ -3506,9 +3527,152 @@ fn main() {
             encoding="utf-8",
         )
         for slv in s40_solvers:
-            r_bb = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s40_bad_bv)], capture_output=True, text=True, env=env_s40)
+            r_bb = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s40_bad_bv)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s40)
             j_bb = json.loads(r_bb.stdout)
             assert r_bb.returncode == 1 and j_bb["summary"]["counterexamples"] >= 1, (slv, j_bb)
+        # Compare signed operands at a common width, and evaluate nested
+        # integer comparisons as a whole even when the outer operands are bool.
+        widths = tdp / "bv_widths.k"
+        widths.write_text("""
+const NEG_ONE: i16 = -1;
+proof fn widen(x: i8) ensures wide: x == (x as i16) {
+    prove(x == (x as i16)) by(bit_vector);
+}
+proof fn nested(b: bool) ensures whole: (b && (2 != 0)) == b {
+    prove((b && (2 != 0)) == b) by(bit_vector);
+}
+fn main() {
+    let x: i8 = -1;
+    let b = true;
+    print(x == (x as i16), " ", x != -1, " ", -1 != x, " ", x != NEG_ONE);
+    print((b && (2 == 0)) == b, " ", (b && (2 != 0)) == b);
+}
+""", encoding="utf-8")
+        verify_multi_backend(exe, widths, "true false false false\nfalse true")
+        invalid = tdp / "bv_false.k"
+        invalid.write_text("""
+const NEG_ONE: i16 = -1;
+proof fn right(x: i8) ensures bad: x != -1 { prove(x != -1) by(bit_vector); }
+proof fn left(x: i8) ensures bad: -1 != x { prove(-1 != x) by(bit_vector); }
+proof fn wider(x: i8) ensures bad: x != NEG_ONE { prove(x != NEG_ONE) by(bit_vector); }
+proof fn inner(b: bool) ensures bad: (b && (2 == 0)) == b {
+    prove((b && (2 == 0)) == b) by(bit_vector);
+}
+fn main() {}
+""", encoding="utf-8")
+        for src, good, bad in ((widths, 2, 0), (invalid, 0, 4)):
+            for solver in s40_solvers:
+                cmd = [str(exe), "verify", "--solver", solver, "--no-cache", "--json", str(src)]
+                result = run_text(cmd, env=env_s40)
+                report = json.loads(result.stdout)
+                assert result.returncode == int(bad > 0) and report["ok"] == (bad == 0), report
+                assert report["summary"]["smt_verified"] == good, report
+                assert report["summary"]["counterexamples"] == bad, report
+        # Partial bit-vector operations (/, %, signed MIN/-1, shifts) must prove
+        # domain validity on every reachable evaluation path rather than letting
+        # total SMT BV operations prove unsafe expressions.
+        bv_unsafe = tdp / "bv_unsafe_ops.k"
+        bv_unsafe.write_text("""
+proof fn divzero(x: u8) ensures bad: x / x == x / x { prove(x / x == x / x) by(bit_vector); }
+proof fn modzero(x: u8) ensures bad: x % x == x % x { prove(x % x == x % x) by(bit_vector); }
+proof fn shiftbad(x: u8) ensures bad: x >> x == x >> x { prove(x >> x == x >> x) by(bit_vector); }
+proof fn shlbad(x: u8) ensures bad: x << x == x << x { prove(x << x == x << x) by(bit_vector); }
+proof fn shl_wide_const(x: u8) ensures bad: (x >> 8) == x { prove((x >> 8) == x) by(bit_vector); }
+proof fn shl_neg(x: u8, n: i8) ensures bad: (x >> n) == (x >> n) { prove((x >> n) == (x >> n)) by(bit_vector); }
+proof fn shl_trunc(x: u8, n: u32) ensures bad: (x << n) == (x << n) { prove((x << n) == (x << n)) by(bit_vector); }
+proof fn signedbad(x: i8) ensures bad: x / -1 == x / -1 { prove(x / -1 == x / -1) by(bit_vector); }
+proof fn signedmodbad(x: i8) ensures bad: x % -1 == 0 { prove(x % -1 == 0) by(bit_vector); }
+proof fn divzero64(x: u64) ensures bad: x / x == x / x { prove(x / x == x / x) by(bit_vector); }
+proof fn shiftbad64(x: u64) ensures bad: x >> x == x >> x { prove(x >> x == x >> x) by(bit_vector); }
+proof fn signedbad64(x: i64) ensures bad: x / -1 == x / -1 { prove(x / -1 == x / -1) by(bit_vector); }
+proof fn sc_and_bad(x: u8) ensures bad: (x == 0) && ((x / x) == 1) { prove((x == 0) && ((x / x) == 1)) by(bit_vector); }
+proof fn sc_or_bad(x: u8) ensures bad: (x != 0) || ((x / x) == 1) { prove((x != 0) || ((x / x) == 1)) by(bit_vector); }
+proof fn if_cond_bad(x: u8) ensures bad: (if (x / x) == 1 { 1 } else { 0 }) == 1 {
+    prove((if (x / x) == 1 { 1 } else { 0 }) == 1) by(bit_vector);
+}
+fn main() {}
+""", encoding="utf-8")
+        bv_safe = tdp / "bv_safe_ops.k"
+        bv_safe.write_text("""
+proof fn div_or_zero(x: u8) ensures ok: (x == 0) || ((x / x) == 1) {
+    prove((x == 0) || ((x / x) == 1)) by(bit_vector);
+}
+proof fn div_and_guard(x: u8) ensures ok: ((x != 0) && ((x / x) == 1)) || (x == 0) {
+    prove(((x != 0) && ((x / x) == 1)) || (x == 0)) by(bit_vector);
+}
+proof fn div_if_guard(x: u8) ensures ok: (if x != 0 { x / x } else { 1 }) == 1 {
+    prove((if x != 0 { x / x } else { 1 }) == 1) by(bit_vector);
+}
+proof fn dead_branch(x: u8) ensures ok: (if false { x / 0 } else { 42 }) == 42 {
+    prove((if false { x / 0 } else { 42 }) == 42) by(bit_vector);
+}
+proof fn shift_guarded(x: u8, n: u8) ensures ok: (n >= 8) || ((x >> n) <= x) {
+    prove((n >= 8) || ((x >> n) <= x)) by(bit_vector);
+}
+proof fn euclid_mod(x: i8) ensures ok: ((x % 3) >= 0) && ((x % 3) < 3) {
+    prove(((x % 3) >= 0) && ((x % 3) < 3)) by(bit_vector);
+}
+fn div_zero_runtime(x: u8) -> u8 { x / x }
+fn main() {
+    let neg: i8 = -7;
+    let sh: u8 = 8;
+    let sh_n: u8 = 9;
+    let sneg: i8 = -8;
+    print(neg % 3, " ", neg % (-3), " ", (7 as i8) % (-3), " ", sh >> sh, " ", (5 as u8) << sh, " ", (5 as u8) >> sh_n, " ", sneg >> (-1));
+}
+""", encoding="utf-8")
+        verify_multi_backend(exe, bv_safe, "2 2 1 8 5 2 -1")
+        for src, good, bad in ((bv_safe, 6, 0), (bv_unsafe, 0, 15)):
+            for solver in s40_solvers:
+                cmd = [str(exe), "verify", "--solver", solver, "--no-cache", "--json", str(src)]
+                result = run_text(cmd, env=env_s40)
+                report = json.loads(result.stdout)
+                assert result.returncode == int(bad > 0) and report["ok"] == (bad == 0), (solver, src.name, report)
+                assert report["summary"]["smt_verified"] == good, (solver, src.name, report)
+                assert report["summary"]["counterexamples"] == bad, (solver, src.name, report)
+                assert report["summary"]["unknown"] == 0, (solver, src.name, report)
+        # Runtime division-by-zero must still abort across backends.
+        bv_div0_run = tdp / "bv_div0_run.k"
+        bv_div0_run.write_text("fn main() { var x: u8 = 0; print(x / x); }\n", encoding="utf-8")
+        r_div0 = run_text([str(exe), "run", str(bv_div0_run)], env=env_s40)
+        assert r_div0.returncode != 0 and "division by zero" in r_div0.stderr, r_div0
+
+        # P0 soundness regressions: Euclidean `%` parity (main provers + by(compute) + runtime),
+        # `proof fn` partial-op domain checks, and BV algebraic subexpression domain checks.
+        euclid_src = tdp / "euclid_mod_parity.k"
+        euclid_src.write_text("""
+fn mod_neg_pos(x: i64) -> i64 requires x == -7 ensures result == 2 { return x % 3; }
+fn mod_neg_neg(x: i64) -> i64 requires x == -7 ensures result == 2 { return x % -3; }
+fn mod_pos_neg(x: i64) -> i64 requires x == 7 ensures result == 1 { return x % -3; }
+fn mod_range(x: i64, d: i64) -> i64 requires d == 3 ensures result >= 0 && result < 3 { return x % d; }
+proof fn mod_compute() ensures ok: ((-7 as i64) % 3) == 2 { prove(((-7 as i64) % 3) == 2) by(compute); }
+fn main() { print((-7 as i64) % 3, " ", (-7 as i64) % (-3), " ", (7 as i64) % (-3)); }
+""", encoding="utf-8")
+        verify_multi_backend(exe, euclid_src, "2 2 1")
+        for solver in s40_solvers:
+            r_eu = run_text([str(exe), "verify", "--solver", solver, "--no-cache", "--json", str(euclid_src)], env=env_s40)
+            rep_eu = json.loads(r_eu.stdout)
+            assert r_eu.returncode == 0 and rep_eu["ok"], (solver, rep_eu)
+            assert rep_eu["summary"]["smt_verified"] == 5 and rep_eu["summary"]["unknown"] == 0, (solver, rep_eu)
+
+        p0_neg = tdp / "p0_verifier_neg.k"
+        p0_neg.write_text("""
+fn bad_trunc_mod(x: i64) -> i64 requires x == -7 ensures result == -1 { return x % 3; }
+proof fn bad_proof_div0(x: i64) -> i64 ensures result == 0 { return x / 0; }
+proof fn bad_bv_alg_sub(a: u32, x: u32)
+    ensures ok: (((if x == 123456789 { a / 0 } else { a }) & 7) <= 7)
+{
+    prove((((if x == 123456789 { a / 0 } else { a }) & 7) <= 7)) by(bit_vector);
+}
+fn main() {}
+""", encoding="utf-8")
+        for solver in s40_solvers:
+            r_pn = run_text([str(exe), "verify", "--solver", solver, "--no-cache", "--json", str(p0_neg)], env=env_s40)
+            rep_pn = json.loads(r_pn.stdout)
+            assert r_pn.returncode != 0 and not rep_pn["ok"], (solver, rep_pn)
+            assert rep_pn["summary"]["smt_verified"] == 0, (solver, rep_pn)
+            assert rep_pn["summary"]["counterexamples"] >= 2, (solver, rep_pn)
+
         print("  [E2E PASS] S-040/S-041 prove(...) by(compute) and by(bit_vector) verified")
 
     # 34. S-042 Specification Collections `Seq<T>` / `Map<K, V>` & `spec fn view` UFCS Refinement
@@ -3534,11 +3698,11 @@ fn main() {
             encoding="utf-8",
         )
         for slv in s42_solvers:
-            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s42_ok)], capture_output=True, text=True, env=env_s42)
+            r_v = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s42_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s42)
             j_v = json.loads(r_v.stdout)
             assert r_v.returncode == 0 and j_v["ok"] is True and j_v["summary"]["smt_verified"] == 4, (slv, j_v)
         if has_z3:
-            r_cc = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(s42_ok)], capture_output=True, text=True, env=env_s42)
+            r_cc = subprocess.run([str(exe), "verify", "--cross-check", "--no-cache", "--json", str(s42_ok)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s42)
             j_cc = json.loads(r_cc.stdout)
             assert r_cc.returncode == 0 and j_cc["summary"]["cross_checked"] == 4 and j_cc["summary"]["cross_disagreements"] == 0, j_cc
 
@@ -3550,7 +3714,7 @@ fn main() {
             encoding="utf-8",
         )
         for slv in s42_solvers:
-            r_b = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s42_bad)], capture_output=True, text=True, env=env_s42)
+            r_b = subprocess.run([str(exe), "verify", "--solver", slv, "--no-cache", "--json", str(s42_bad)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s42)
             j_b = json.loads(r_b.stdout)
             assert r_b.returncode == 1 and j_b["summary"]["counterexamples"] == 1, (slv, j_b)
 
@@ -3558,7 +3722,7 @@ fn main() {
         for sty in ("Seq<int>", "Map<int, int>"):
             s42_rt = tdp / f"s42_rt_{sty[:3]}.k"
             s42_rt.write_text(f"fn bad_rt(x: {sty}) -> i64 {{ return 0; }}\nfn main() {{}}\n", encoding="utf-8")
-            r_rt = subprocess.run([str(exe), "check", str(s42_rt)], capture_output=True, text=True, env=env_s42)
+            r_rt = subprocess.run([str(exe), "check", str(s42_rt)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s42)
             assert r_rt.returncode != 0, (sty, r_rt.returncode, r_rt.stderr)
         print("  [E2E PASS] S-042 Seq<T>, Map<K, V> & spec fn view UFCS refinement verified")
 
@@ -3578,12 +3742,12 @@ fn main() {
             "fn main() { print(1); }\n",
             encoding="utf-8",
         )
-        r_pj = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--profile", "--json", str(prof_src)], capture_output=True, text=True, env=env_m23)
+        r_pj = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--profile", "--json", str(prof_src)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_m23)
         j_pj = json.loads(r_pj.stdout)
         assert r_pj.returncode == 0 and j_pj["ok"] is True, j_pj
         prof_obj = j_pj["summary"]["profile"]
         assert len(prof_obj["obligations"]) == 1 and prof_obj["obligations"][0]["elapsed_us"] >= 0, j_pj
-        r_pt = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--profile", str(prof_src)], capture_output=True, text=True, env=env_m23)
+        r_pt = subprocess.run([str(exe), "verify", "--solver", "builtin", "--no-cache", "--profile", str(prof_src)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_m23)
         assert r_pt.returncode == 0 and "profile:" in r_pt.stdout, (r_pt.stdout, r_pt.stderr)
 
         # LSP hover + CodeLens check for opaque spec fn & broadcast proof fn
@@ -3606,7 +3770,7 @@ fn main() {
         assert "opaque spec pure fn hid" in hover_val, hover_val
 
         # Run fuzz corpus regression gate
-        r_fg = subprocess.run([sys.executable, str(ROOT / "test" / "fuzz_corpus_gate.py"), str(exe)], capture_output=True, text=True)
+        r_fg = subprocess.run([sys.executable, str(ROOT / "test" / "fuzz_corpus_gate.py"), str(exe)], capture_output=True, text=True, encoding="utf-8", errors="replace")
         assert r_fg.returncode == 0 and "fuzz_corpus_gate: OK" in r_fg.stdout, (r_fg.stdout, r_fg.stderr)
         print("  [E2E PASS] M2.3/M2.4 profiler, LSP verification badges & fuzz corpus gate verified")
 
@@ -3671,7 +3835,7 @@ fn main() {
         elf_a64 = Path(td_v14) / "v14_linux_arm64"
         r_a64 = subprocess.run(
             [str(exe), "build", "--backend=native", "--target", "aarch64-unknown-linux-gnu", str(v14_src), "-o", str(elf_a64)],
-            capture_output=True, text=True,
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
         )
         assert r_a64.returncode == 0 and elf_a64.exists(), f"Linux ARM64 ELF64 build failed:\n{r_a64.stdout}\n{r_a64.stderr}"
         raw_elf = elf_a64.read_bytes()
@@ -3857,7 +4021,7 @@ fn main() {
             encoding="utf-8",
         )
         r_rel = subprocess.run([str(exe), "build", "--backend=native", str(rel_src), "-o", str(Path(td_nw2) / "rel_out")],
-                               capture_output=True, text=True)
+                               capture_output=True, text=True, encoding="utf-8", errors="replace")
         assert r_rel.returncode != 0 and "relative references" in (r_rel.stdout + r_rel.stderr), (r_rel.returncode, r_rel.stdout, r_rel.stderr)
         print("  [E2E PASS] Native backend Wave 2 (struct arith, positional init, quoted print, .==/index_of/bytes_of, F-calls, enum dispatch, bit/math intrinsics & relref guard) verified across all 5 backends")
 
@@ -3902,35 +4066,36 @@ fn main() {
         solvers_s4 = ["builtin", "z3"] if has_z3_s4 else ["builtin"]
         for slv in solvers_s4:
             r_cb = subprocess.run([str(exe), "verify", "--no-cache", "--solver", slv, "--json", str(cast_bad)],
-                                  capture_output=True, text=True, env=env_s4)
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s4)
             j_cb = json.loads(r_cb.stdout)
             assert r_cb.returncode == 1 and j_cb["summary"]["counterexamples"] == 1, (slv, j_cb)
             r_co = subprocess.run([str(exe), "verify", "--no-cache", "--solver", slv, "--json", str(cast_ok)],
-                                  capture_output=True, text=True, env=env_s4)
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s4)
             j_co = json.loads(r_co.stdout)
             assert r_co.returncode == 0 and j_co["summary"]["smt_verified"] == 1, (slv, j_co)
             r_cs = subprocess.run([str(exe), "verify", "--no-cache", "--solver", slv, "--json", str(cast_spec_bad)],
-                                  capture_output=True, text=True, env=env_s4)
+                                  capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s4)
             j_cs = json.loads(r_cs.stdout)
             assert r_cs.returncode == 1 and j_cs["ok"] is False and j_cs["summary"]["unknown"] == 1, (slv, j_cs)
 
-        # 42b. Signed & negative divisor truncating division/modulo completeness on builtin (and cross-check with z3)
+        # 42b. Signed & negative divisor truncating division / Euclidean modulo completeness on builtin (and cross-check with z3)
         neg_div_k = td4 / "neg_div_mod.k"
         neg_div_k.write_text(
             "fn nd1(a: i64, b: i64) -> i64 requires a == 7 && b == -2 ensures ok: result == -3 { return a / b; }\n"
             "fn nm1(a: i64, b: i64) -> i64 requires a == 7 && b == -2 ensures ok: result == 1 { return a % b; }\n"
             "fn nd2(a: i64, b: i64) -> i64 requires a == -7 && b == -2 ensures ok: result == 3 { return a / b; }\n"
-            "fn nm2(a: i64, b: i64) -> i64 requires a == -7 && b == -2 ensures ok: result == -1 { return a % b; }\n"
+            "fn nm2(a: i64, b: i64) -> i64 requires a == -7 && b == -2 ensures ok: result == 1 { return a % b; }\n"
             "fn cnd(a: i64) -> i64 requires 0 <= a && a <= 100 ensures ok: result <= 0 && result >= -50 { return a / -2; }\n"
             "fn snd(a: i64, b: i64) -> i64 requires 0 <= a && a <= 1000 && -100 <= b && b <= -1 ensures ok: result <= 0 && result >= -a { return a / b; }\n"
             "fn snm(a: i64, b: i64) -> i64 requires 0 <= a && a <= 1000 && -100 <= b && b <= -1 ensures ok: 0 <= result && result < -b && result <= a { return a % b; }\n"
             "fn main() { print(nd1(7, -2), nm1(7, -2), nd2(-7, -2), nm2(-7, -2), cnd(7), snd(10, -3), snm(10, -3)); }\n",
             encoding="utf-8",
         )
+        verify_multi_backend(exe, neg_div_k, "-3131-3-31")
         v_args_s4 = [str(exe), "verify", "--no-cache", "--json", str(neg_div_k)]
         if has_z3_s4:
             v_args_s4.insert(3, "--cross-check")
-        r_nd = subprocess.run(v_args_s4, capture_output=True, text=True, env=env_s4)
+        r_nd = subprocess.run(v_args_s4, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s4)
         j_nd = json.loads(r_nd.stdout)
         assert r_nd.returncode == 0 and j_nd["ok"] is True and j_nd["summary"]["smt_verified"] == 7, j_nd
 
@@ -3944,7 +4109,7 @@ fn main() {
             "}\n",
             encoding="utf-8",
         )
-        r_pfr = subprocess.run([str(exe), "check", str(pf_race)], capture_output=True, text=True, env=env_s4)
+        r_pfr = subprocess.run([str(exe), "check", str(pf_race)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s4)
         assert r_pfr.returncode != 0, f"expected par for wrapping cast race rejection:\n{r_pfr.stdout}\n{r_pfr.stderr}"
 
         # 42d. Native backend Wave 3: custom format(out, val) hooks in print(), format(), str() across all 5 backends
@@ -3989,11 +4154,11 @@ fn main() {
             _s4_ext = ".exe" if sys.platform == "win32" else ""
             bn_c = td4 / f"bn_c{_s4_ext}"
             bn_n = td4 / f"bn_n{_s4_ext}"
-            assert subprocess.run([str(exe), "build", "--backend=c", str(bignum_k), "-o", str(bn_c)], capture_output=True, text=True).returncode == 0
-            r_bnn = subprocess.run([str(exe), "build", "--backend=native", str(bignum_k), "-o", str(bn_n)], capture_output=True, text=True)
+            assert subprocess.run([str(exe), "build", "--backend=c", str(bignum_k), "-o", str(bn_c)], capture_output=True, text=True, encoding="utf-8", errors="replace").returncode == 0
+            r_bnn = subprocess.run([str(exe), "build", "--backend=native", str(bignum_k), "-o", str(bn_n)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             assert r_bnn.returncode == 0, r_bnn.stderr
-            o_bnc = subprocess.run([str(bn_c)], capture_output=True, text=True, check=True).stdout
-            o_bnn = subprocess.run([str(bn_n)], capture_output=True, text=True, check=True).stdout
+            o_bnc = subprocess.run([str(bn_c)], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
+            o_bnn = subprocess.run([str(bn_n)], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True).stdout
             assert o_bnc == o_bnn and "100! / 9900 == 98!: true" in o_bnn, (o_bnc, o_bnn)
         print("  [E2E PASS] Sprint 4 (verifier cast soundness, signed/neg div/mod parity, par-for cast race guard, native custom format() & 08_bignum) verified")
 
@@ -4075,12 +4240,12 @@ fn main() {}
             ROOT / "test" / "stdlib" / "stdlib_native_caps.k",
         )
         for fixture in jit_thread_fixtures:
-            expected = (ROOT / "test" / "expected" / (fixture.stem + ".out")).read_text()
-            first_line = fixture.read_text().splitlines()[0]
+            expected = (ROOT / "test" / "expected" / (fixture.stem + ".out")).read_text(encoding="utf-8")
+            first_line = fixture.read_text(encoding="utf-8").splitlines()[0]
             defines = ["-D" + first_line.split()[-1]] if first_line.startswith("// runtime-define: ") else []
             for level in ("-O0", "-O2"):
                 result = subprocess.run([str(exe), level, *defines, "--jit", str(fixture)],
-                                        cwd=ROOT, capture_output=True, text=True, timeout=60)
+                                        cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
                 assert result.returncode == 0 and result.stdout == expected, (
                     fixture.name, level, result.returncode, result.stdout, result.stderr
                 )
@@ -4114,12 +4279,12 @@ fn main() {
 """)
         for level in ("-O0", "-O2"):
             cmd = [str(exe), level, "--include", str(tls_header), str(tls_program)]
-            result = subprocess.run([cmd[0], "--jit", *cmd[1:]], capture_output=True, text=True, timeout=60)
+            result = subprocess.run([cmd[0], "--jit", *cmd[1:]], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
             assert result.returncode == 0 and result.stdout == "2\n4\n", result
             binary = td4 / ("external_tls.exe" if sys.platform == "win32" else "external_tls")
             built = run_text([cmd[0], "build", "-o", str(binary), *cmd[1:]])
             assert built.returncode == 0, built
-            result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=30)
+            result = subprocess.run([str(binary)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
             assert result.returncode == 0 and result.stdout == "2\n4\n", result
 
         # Both C TLS spellings and the runtime alias must isolate workers.
@@ -4135,7 +4300,7 @@ fn main() {
 fn main() { thread_spawn(park); print(qget<bool>()); }
 """)
         result = subprocess.run([str(exe), "--jit", str(parked)], cwd=ROOT,
-                                capture_output=True, text=True, timeout=30)
+                                capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
         assert result.returncode == 0 and result.stdout == "true\n", result
         # Neither exiting on a foreign stack nor returning with a detached
         # callback may unwind through the main thread's setjmp target.
@@ -4157,7 +4322,7 @@ fn main() {{
 }}
 """)
             result = subprocess.run([str(exe), "--jit", str(foreign)], cwd=ROOT,
-                                    capture_output=True, text=True, timeout=30)
+                                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
             assert result.returncode == expected_code and result.stdout == "worker\n", result
 
         print("  [E2E PASS] TinyCC worker TLS, queues, abort containment and process exit")

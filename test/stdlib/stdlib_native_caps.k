@@ -294,8 +294,9 @@ fn test_sys_and_symlink_safety() {
         // Self-contained single-thread non-blocking loopback TLS 1.2/1.3 + mTLS test
         var tls_tmp: u8[>..] = [];
         assert(os::create_temp_dir("k_tls_cap_", tls_tmp));
-        let cert_pem = "-----BEGIN CERTIFICATE-----\nMIICRDCCAeqgAwIBAgIJAMer+Bx+/tmuMAoGCCqGSM49BAMCMBQxEjAQBgNVBAMM\nCWxvY2FsaG9zdDAgFw0yNjEyMTUwODM3NTNaGA8yMTA5MDIwMzA4Mzc1M1owFDES\nMBAGA1UEAwwJbG9jYWxob3N0MIIBSzCCAQMGByqGSM49AgEwgfcCAQEwLAYHKoZI\nzj0BAQIhAP////8AAAABAAAAAAAAAAAAAAAA////////////////MFsEIP////8A\nAAABAAAAAAAAAAAAAAAA///////////////8BCBaxjXYqjqT57PrvVV2mIa8ZR0G\nsMxTsPY7zjw+J9JgSwMVAMSdNgiG5wSTamZ44ROdJreBn36QBEEEaxfR8uEsQkf4\nvOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7L\ntkBoN79R9QIhAP////8AAAAA//////////+85vqtpxeehPO5ysL8YyVRAgEBA0IA\nBIEUGDBtoDSnKcmPohFEaSbWpYW5HCUsoIdRiOfFfeNKIgrKF9etwz3Y5f1UDEsb\nrD3HZWblWN4UpdlL8Qe01YOjLzAtMBoGA1UdEQQTMBGHBH8AAAGCCWxvY2FsaG9z\ndDAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0gAMEUCIQCIazYyU2DQ/pMf\nGeelNvBp42sm6TCGLie3wMHBJFa9jgIgNrSEgzH9R4AK9qieXro+U8Iz77yKfUBP\nB1kDXzfDoq0=\n-----END CERTIFICATE-----\n";
-        let key_pem = "-----BEGIN PRIVATE KEY-----\nMIIBeQIBADCCAQMGByqGSM49AgEwgfcCAQEwLAYHKoZIzj0BAQIhAP////8AAAAB\nAAAAAAAAAAAAAAAA////////////////MFsEIP////8AAAABAAAAAAAAAAAAAAAA\n///////////////8BCBaxjXYqjqT57PrvVV2mIa8ZR0GsMxTsPY7zjw+J9JgSwMV\nAMSdNgiG5wSTamZ44ROdJreBn36QBEEEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg\n9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9QIhAP////8A\nAAAA//////////+85vqtpxeehPO5ysL8YyVRAgEBBG0wawIBAQQgvYE+j5RhIGTn\nrhq9Udz2an/Cgud+qi+x4bakrwuK1eGhRANCAASBFBgwbaA0pynJj6IRRGkm1qWF\nuRwlLKCHUYjnxX3jSiIKyhfXrcM92OX9VAxLG6w9x2Vm5VjeFKXZS/EHtNWD\n-----END PRIVATE KEY-----\n";
+        // LibreSSL needs a named P-256 curve for the loopback identity.
+        let cert_pem = "-----BEGIN CERTIFICATE-----\nMIIBejCCASCgAwIBAgIUbJBxF2ukyVtK+YC5SlUE+9fd6jAwCgYIKoZIzj0EAwIw\nFDESMBAGA1UEAwwJbG9jYWxob3N0MCAXDTIwMDEwMTAwMDAwMFoYDzIxMDkwMjAz\nMDgzNzUzWjAUMRIwEAYDVQQDDAlsb2NhbGhvc3QwWTATBgcqhkjOPQIBBggqhkjO\nPQMBBwNCAASBFBgwbaA0pynJj6IRRGkm1qWFuRwlLKCHUYjnxX3jSiIKyhfXrcM9\n2OX9VAxLG6w9x2Vm5VjeFKXZS/EHtNWDo04wTDAdBgNVHQ4EFgQU4qOiIk2bgz0V\nMm2svSX245oe4w8wGgYDVR0RBBMwEYcEfwAAAYIJbG9jYWxob3N0MA8GA1UdEwEB\n/wQFMAMBAf8wCgYIKoZIzj0EAwIDSAAwRQIhAN3Iw8gIPfqgErgM1LiRddxqQp10\n1x5RwRwqec1nsFGPAiArfvDs9+tCY54RcqsNqs3L+bdw3oTPApPuF9zSQupnSQ==\n-----END CERTIFICATE-----\n";
+        let key_pem = "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgvYE+j5RhIGTnrhq9\nUdz2an/Cgud+qi+x4bakrwuK1eGhRANCAASBFBgwbaA0pynJj6IRRGkm1qWFuRwl\nLKCHUYjnxX3jSiIKyhfXrcM92OX9VAxLG6w9x2Vm5VjeFKXZS/EHtNWD\n-----END PRIVATE KEY-----\n";
         let cp = str(tls_tmp[..], "/cert.pem");
         let kp = str(tls_tmp[..], "/key.pem");
         assert(os::write_file(cp[..], cert_pem));
@@ -304,8 +305,13 @@ fn test_sys_and_symlink_safety() {
         let c1 = net::connect_ip("127.0.0.1", lp, 2000, 0);
         let s1 = net::accept(lst, 2000);
         assert(c1 > 0 && s1 > 0);
+        // Distinguish a missing optional TLS library from a rejected fixture.
+        var probe = tls::client_open(c1, "localhost", "", "", "", false);
+        let has_tls = tls::conn_valid(probe);
+        tls::conn_close(probe, true);
         var srv_t = tls::server_open(s1, cp[..], kp[..], cp[..], true);
         var cli_t = tls::client_open(c1, "localhost", cp[..], cp[..], kp[..], true);
+        assert(!has_tls || (tls::conn_valid(srv_t) && tls::conn_valid(cli_t)));
         if tls::conn_valid(srv_t) && tls::conn_valid(cli_t) {
             var c_ok = false;
             var s_ok = false;
@@ -350,6 +356,7 @@ fn test_sys_and_symlink_safety() {
         let s2 = net::accept(lst, 2000);
         var srv_t2 = tls::server_open(s2, cp[..], kp[..]);
         var cli_t2 = tls::client_open(c2, "wrong.example.test", cp[..], "", "", true);
+        assert(!has_tls || (tls::conn_valid(srv_t2) && tls::conn_valid(cli_t2)));
         if tls::conn_valid(srv_t2) && tls::conn_valid(cli_t2) {
             var c_failed = false;
             for step in 100 {
@@ -383,6 +390,7 @@ fn test_sys_and_symlink_safety() {
         assert(c3 > 0 && s3 > 0);
         var srv_t3 = tls::server_open(s3, cp[..], kp[..]);
         var cli_t3 = tls::client_open(c3, "localhost", cp[..], "", "", true);
+        assert(!has_tls || (tls::conn_valid(srv_t3) && tls::conn_valid(cli_t3)));
         if tls::conn_valid(srv_t3) && tls::conn_valid(cli_t3) {
             let tid_hs = thread_spawn(tls_srv_hs_worker, srv_t3.h, srv_t3.sock);
             assert(tls::handshake(cli_t3, 5000) == 1);

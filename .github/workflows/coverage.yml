@@ -112,10 +112,10 @@ jobs:
           for script in \
             compiler_core_cov_test.py cli_commands_test.py tools_coverage.py dap_mock.py dap_protocol.py \
             lsp_coverage.py emit_order.py jit_runtime.py wasi_header_abi.py; do
-            python3 "test/$script" "$K_EXE" || true
+            python3 "test/$script" "$K_EXE"
           done
-          python3 test/lsp_sweep.py --exe "$K_EXE" --quick || true
-          python3 test/run_tests.py --exe "$K_EXE" --profile baseline --cc native -j 4 || true
+          python3 test/lsp_sweep.py --exe "$K_EXE" --quick
+          python3 test/run_tests.py --exe "$K_EXE" --profile baseline --cc native -j 4
           echo "profraw after py suites: $(ls build-cov/prof/*.profraw 2>/dev/null | wc -l)"
 
       - name: Build and run instrumented K runtime/stdlib/package binaries

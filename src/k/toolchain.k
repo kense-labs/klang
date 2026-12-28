@@ -474,9 +474,9 @@ fn sh_tc_import_vcvars(refresh: bool, cache: bool) -> bool {
         var bat: u8[>..] = [];
         fs_join_path(probe[..], "vcvars64-probe.bat", bat);
         var bat_src: u8[>..] = [];
-        bat_src.append("@echo off\r\ncall \"");
+        bat_src.append("@echo off\r\nchcp 65001 >nul 2>&1\r\ncall \"");
         bat_src.append(vcvars[..]);
-        bat_src.append("\" >nul 2>&1\r\nset\r\n");
+        bat_src.append("\" >nul\r\nif errorlevel 1 exit /b %errorlevel%\r\nset\r\n");
         if !fs_write_making_dirs(bat[..], bat_src[..]) { return false; }
         var argv: u8[>..] = [];
         argv.append("cmd.exe\0/c\0");
@@ -484,10 +484,19 @@ fn sh_tc_import_vcvars(refresh: bool, cache: bool) -> bool {
         let code, flags = fs_run_proc_capture(argv[..], 60000, 1048576, env_text);
         if (flags & 1) == 0 || code != 0 { return false; }
         if cache {
+            var lock_dir: u8[>..] = [];
+            lock_dir.append(kh[..]);
+            lock_dir.append("/toolchain");
+            let _ = make_dir(lock_dir[..]);
+            var lockfile: u8[>..] = [];
+            lockfile.append(lock_dir[..]);
+            lockfile.append("/vcvars64.lock");
+            let lk = klang_sh_host_lock_acquire(lockfile[..], "", 0);
             var to_save: u8[>..] = [];
             to_save.append(header[..]);
             to_save.append(env_text[..]);
-            let _ = fs_write_making_dirs(cachefile[..], to_save[..]);
+            let _ = write_file_atomic(cachefile[..], to_save[..]);
+            if lk > 0 { klang_sh_host_lock_release(lk); }
         }
     }
     // Capture inherited PATH before mutating PATH below.

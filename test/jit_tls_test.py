@@ -99,6 +99,72 @@ fn main() {
 """
 
 
+# A native thread may terminate before the host trampoline returns. Exercise
+# no attachment, C TLS alone and repeated K callbacks on overlapping threads.
+# One leaked launch reservation would force _Exit and suppress finish().
+EARLY_HEADER = FINALIZER + """
+static uint64_t stop_address;
+static void early_exit(uint64_t arg) {
+    if (arg != 0) {
+        ++count;
+        if (arg == 2) {
+            notify(count);
+            notify(++count);
+        }
+    }
+#ifdef _WIN32
+    ((void (*)(uint32_t))(uintptr_t)stop_address)(0);
+#else
+    ((void (*)(void *))(uintptr_t)stop_address)(0);
+#endif
+}
+static uint64_t early_entry(uint64_t stop) {
+    stop_address = stop;
+    return (uint64_t)(uintptr_t)early_exit;
+}
+"""
+
+EARLY_PROGRAM = """
+import ffi;
+extern fn retain(callback: u64) -> i32;
+extern fn early_entry(stop: u64) -> u64;
+export raw "k_tls_notify" fn notify_exit(value: i64) {
+    var data: i64[>..] = [value];
+    assert(data[0] == 41 || data[0] == 42);
+    if counter == 0 { print(data[0]); return; }
+    if data[0] == 42 { ffi::atomic_add_i64(counter, 1); }
+}
+var counter: u64 = 0;
+fn main() {
+    let lib = ffi::dlopen("LIBRARY");
+    assert(lib != 0);
+    let stop = ffi::dlsym(lib, "STOP");
+    assert(stop != 0);
+    counter = ffi::alloc(8);
+    assert(counter != 0);
+    ffi::atomic_store_i64(counter, 0);
+    assert(retain(c_fn_ptr(notify_exit)) == 0);
+    let entry = early_entry(stop);
+    for i in 0..32 {
+        let a = ffi::thread_spawn_raw(entry, 0);
+        let b = ffi::thread_spawn_raw(entry, 1);
+        let c = ffi::thread_spawn_raw(entry, 2);
+        let d = ffi::thread_spawn_raw(entry, 2);
+        assert(a != 0 && b != 0 && c != 0 && d != 0);
+        ffi::thread_join_raw(a);
+        ffi::thread_join_raw(b);
+        ffi::thread_join_raw(c);
+        ffi::thread_join_raw(d);
+    }
+    assert(ffi::atomic_load_i64(counter) == 64);
+    ffi::free(counter);
+    counter = 0;
+    ffi::dlclose(lib);
+    print("joined");
+}
+"""
+
+
 def check(exe):
     with tempfile.TemporaryDirectory(prefix="k-tls-") as tmp:
         root = Path(tmp)
@@ -114,7 +180,16 @@ def check(exe):
                     diagnostic not in result.stderr):
                 raise RuntimeError(f"{level} expected {status}, {expected!r}, {diagnostic!r}: {result}")
 
+        if sys.platform == "win32":
+            library, stop = "kernel32.dll", "ExitThread"
+        else:
+            import ctypes.util
+            library = ctypes.util.find_library("pthread") or ctypes.util.find_library("c") or "libc.so"
+            stop = "pthread_exit"
+        early = EARLY_PROGRAM.replace("LIBRARY", library).replace("STOP", stop)
+
         for level in ("-O0", "-O2"):
+            run(level, EARLY_HEADER, early, "joined\n42\n")
             run(level, HEADER, PROGRAM, "22\n")
             run(level, FOREIGN_HEADER, FOREIGN_PROGRAM, "40\n42\n40\n42\n40\n")
             run(level, FINALIZER, CALLBACK, "returning\n42\n")

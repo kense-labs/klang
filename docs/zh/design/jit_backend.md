@@ -68,6 +68,8 @@ JIT 支持 K 工作线程和类型化队列。TinyCC 仍无法在内存中重定
 
 原生库可能保留回调指针。对于原始导出和已注册的 `atexit` 处理函数，CLI 在 C 运行时正常退出期间保留代码、参数和主线程状态。宿主负责外部线程的清理，系统析构函数无需进入生成代码。宿主在请求系统创建原始线程前就开始计数，包括分离线程。如果退出时仍有工作线程或已接入的外部线程，CLI 会刷新标准输出和错误流并调用 `_Exit`，避免等待锁。需要保证清理、终止处理或输出完成时，应显式等待线程。
 
+通过 `ffi::thread_spawn_raw` 启动的线程会在执行用户代码前将启动计数交给宿主析构函数。动态库自行创建的线程在首次访问 JIT 的 C TLS 或进入 K 回调时登记。同一线程重复回调或先访问 TLS 再回调都只登记一次。正常返回、`pthread_exit` 和 `ExitThread` 都会触发清理，即使线程从未进入 K。强制终止线程可能绕过系统析构函数。
+
 ### C 头文件中的 TLS
 
 通过 `--include` 引入的头文件支持 C11 `_Thread_local`、GNU `__thread`，在 Windows 上还支持 `__declspec(thread)`。
@@ -80,6 +82,8 @@ static int64_t next_value(void) { return ++counter; }
 内存后端将完成重定位的初始值保存为模板。每个线程在首次访问时获得独立且满足对齐要求的副本，此后取地址和读写都指向同一副本，直至线程退出。零初始化对象也可继续使用 `K_C_TLS(int64_t, counter)` 和 `*counter()`。
 
 首次求值前必须给出完整定义。不能用 TLS 地址初始化静态指针。访问独立动态库的原生 TLS 时，需要由该库导出在调用线程上读取 TLS 的函数。JIT 不直接导入其他模块的原生 TLS 重定位。
+
+ELF 的 TLS 偏移、Mach-O 的线程局部变量描述符和 Windows 的模块 TLS 索引都需要在当前线程中解析。不能把一次查到的地址缓存后供所有线程共用。JIT 会拒绝直接使用仅有 `extern` 声明的 TLS 对象。
 
 <a id="native-math"></a>
 ### 原生数学库
@@ -94,7 +98,7 @@ static int64_t next_value(void) { return ++counter; }
 <a id="backtraces-and-bounds-checking"></a>
 ### 回溯与边界检查
 
-`config.h` 为内存运行模式启用了 `CONFIG_TCC_BACKTRACE`（无需 `bt-exe.o` 或 `bt-log.o`，因此在暂存的 TinyCC 目录中不依赖 Windows SDK 头文件），同时保持边界检查（`CONFIG_TCC_BCHECK`）关闭。在 `k run --debug` 下，TinyCC 会根据 `#line` 记录内存中的行号与函数表，在 K 运行时检查失败（`k_fail`/`k_panic`）和原生崩溃时均输出 K 源码调用栈回溯，且 K 自身的数据栈缺页/溢出处理程序依然优先执行；普通发布模式 `k run` 不启用 `-bt`，保持零额外开销。
+`config.h` 在全部桌面平台启用了 `CONFIG_RUNMEM_RO 1`（将 RX 可执行代码页与 RW 数据/BSS 页分离，消除 Linux/Windows 上的默认 RWX JIT 内存），并为内存运行模式启用了 `CONFIG_TCC_BACKTRACE`（无需 `bt-exe.o` 或 `bt-log.o`，因此在暂存的 TinyCC 目录中不依赖 Windows SDK 头文件），同时保持边界检查（`CONFIG_TCC_BCHECK`）关闭。在 Windows x64 下，`tccrun.c` 会保存已注册的 VEH 句柄并在最后一个回溯上下文卸载时调用 `RemoveVectoredExceptionHandler` 释放。宿主运行时（`src/jit_runtime.c`）使用指针稳定的开放寻址哈希表保存线程 JIT TLS 槽位，并通过不可逆的 `k_jit_torn_down` 标记防止析构阶段后重复注册。在 `k run --debug` 下，TinyCC 会根据 `#line` 记录内存中的行号与函数表，在 K 运行时检查失败（`k_fail`/`k_panic`）和原生崩溃时均输出 K 源码调用栈回溯，且 K 自身的数据栈缺页/溢出处理程序依然优先执行；普通发布模式 `k run` 不启用 `-bt`，保持零额外开销。
 
 <a id="macos"></a>
 ### macOS

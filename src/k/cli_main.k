@@ -712,6 +712,14 @@ fn cli_append_shard_suffix(out: u8[>..]&, idx: i64) {
     out.append(".c");
 }
 
+fn sh_shard_cost(s: const u8[:]) -> i64
+    ensures non_neg: result >= 0
+{
+    // Compiler optimization time correlates more closely with dense token/byte
+    // volume than newline count; pre-charging Shard 0 balances all shards.
+    return s.len;
+}
+
 fn cli_write_sharded_c(filename: const u8[:], c_predefs: const u8[:], c_head: const u8[:],
                        c_result:      const u8[:], c_callable: const u8[:], c_disp: const u8[:],
                        c_thv:         const u8[:], c_code: const u8[:], unit_ends: const i64[:],
@@ -807,23 +815,56 @@ fn cli_write_sharded_c(filename: const u8[:], c_predefs: const u8[:], c_head: co
     }
     var total_bytes: i64 = hdr.len;
 
-    // 2. Partition top-level function units in c_code evenly across nshards
+    // 2. Partition top-level function units in c_code across nshards by cost
+    // (bytes + line weight), pre-charging Shard 0 with runtime/tail/embed overhead.
+    // 2. Pre-build Shard 0 runtime and partition top-level units by estimated compile cost
+    var s0_rt: u8[>..] = [];
+    if !separate {
+        sh_runtime_sections("runtime_impl.h\0runtime_threads.h\0runtime_os.h\0", coverage, s0_rt);
+    }
     let split_end = if unit_ends.len > 0 { unit_ends[unit_ends.len - 1] } else { 0 };
-    var slo:  i64[64] = [-1; 64];
-    var shi:  i64[64] = [0; 64];
-    var prev: i64     = 0;
-    var ui:   i64     = 0;
-    while ui < unit_ends.len {
-        let uend = unit_ends[ui];
-        let b = if split_end <= 1073741824 && cg_split_c_valid(nshards) {
-            cg_shard_bucket(prev, split_end, nshards)
-        } else {
-            0
-        };
-        if slo[b] < 0 { slo[b] = prev; }
-        shi[b] = uend;
-        prev = uend;
-        ui += 1;
+    var slo: i64[64] = [-1; 64];
+    var shi: i64[64] = [0; 64];
+    if split_end <= 1073741824 && cg_split_c_valid(nshards) {
+        let s0_fixed = sh_shard_cost(s0_rt[..]) + sh_shard_cost(c_callable) +
+                       sh_shard_cost(c_disp) + sh_shard_cost(c_thv) +
+                       sh_shard_cost(embed_c) + sh_shard_cost(c_code[split_end..c_code.len]) +
+                       sh_shard_cost(extra_c_decls);
+        var ucosts:    i64[>..] = [];
+        var rem_units: i64      = 0;
+        var prev:      i64      = 0;
+        var ui:        i64      = 0;
+        while ui < unit_ends.len {
+            let uend = unit_ends[ui];
+            let c = sh_shard_cost(c_code[prev..uend]);
+            ucosts.push(c);
+            rem_units += c;
+            prev = uend;
+            ui += 1;
+        }
+        var b:   i64 = 0;
+        var cur: i64 = s0_fixed;
+        var tgt: i64 = (s0_fixed + rem_units) / nshards;
+        prev = 0;
+        ui = 0;
+        while ui < unit_ends.len {
+            let uend = unit_ends[ui];
+            let uc = ucosts[ui];
+            while b + 1 < nshards && (cur >= tgt || (cur > 0 && cur + uc > tgt + uc / 2)) {
+                b += 1;
+                cur = 0;
+                tgt = rem_units / (nshards - b);
+            }
+            if slo[b] < 0 { slo[b] = prev; }
+            shi[b] = uend;
+            cur += uc;
+            rem_units -= uc;
+            prev = uend;
+            ui += 1;
+        }
+    } else if unit_ends.len > 0 {
+        slo[0] = 0;
+        shi[0] = split_end;
     }
 
     // 3. Emit each shard (<base>_00.c .. <base>_{N-1:02d}.c)
@@ -845,7 +886,7 @@ fn cli_write_sharded_c(filename: const u8[:], c_predefs: const u8[:], c_head: co
         buf.append(hdr_inc[..]);
         buf.append("\"\n\n");
         if s == 0 && !separate {
-            sh_runtime_sections("runtime_impl.h\0runtime_threads.h\0runtime_os.h\0", coverage, buf);
+            buf.append(s0_rt[..]);
             buf.push('\n');
         }
         if s == 0 {
@@ -1964,25 +2005,46 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         pos = nul + 1;
     }
 
-    var ext_verbs_nul:    u8[>..] = []; let _ = lsp_host_ext_call(11, "verbs_nul", "", ext_verbs_nul);
-    var ext_verbs_nl:     u8[>..] = []; let _ = lsp_host_ext_call(11, "verbs_nl", "", ext_verbs_nl);
-    var ext_overview:     u8[>..] = []; let _ = lsp_host_ext_call(11, "overview", "", ext_overview);
-    var ext_help_kv:      u8[>..] = []; let _ = lsp_host_ext_call(11, "help_kv", "", ext_help_kv);
-    var ext_compile_opts: u8[>..] = []; let _ = lsp_host_ext_call(11, "compile_opts", "", ext_compile_opts);
-    var ext_lsp_usage:    u8[>..] = []; let _ = lsp_host_ext_call(11, "lsp_usage", "", ext_lsp_usage);
-    var ext_lsp_opts:     u8[>..] = []; let _ = lsp_host_ext_call(11, "lsp_opts", "", ext_lsp_opts);
+    // Lazy-load optional compiler extensions (e.g. Cordis) only when needed so
+    // core CLI invocations (`build`, `run`, `check`, `verify`, `test`, `format`)
+    // never dlopen or execute metadata IPCs at startup.
+    var ext_verbs_loaded = false;
+    var ext_help_loaded = false;
+    var ext_verbs_nul:    u8[>..] = [];
+    var ext_verbs_nl:     u8[>..] = [];
+    var ext_overview:     u8[>..] = [];
+    var ext_help_kv:      u8[>..] = [];
+    var ext_compile_opts: u8[>..] = [];
+    var ext_lsp_usage:    u8[>..] = [];
+    var ext_lsp_opts:     u8[>..] = [];
     var all_verbs_nul:    u8[>..] = [];
-    all_verbs_nul.append(SH_CLI_VERBS_NUL); all_verbs_nul.append(ext_verbs_nul[..]);
+    all_verbs_nul.append(SH_CLI_VERBS_NUL);
     var all_verbs_nl: u8[>..] = [];
-    all_verbs_nl.append(SH_CLI_VERBS_NL); all_verbs_nl.append(ext_verbs_nl[..]);
+    all_verbs_nl.append(SH_CLI_VERBS_NL);
 
     var verb:     u8[>..] = [];
     var firstarg: i64     = 0;
     if a_off.len > 0 {
         let a0 = args_nul[a_off[0]..(a_off[0] + a_len[0])];
-        if sh_nul_contains(all_verbs_nul[..], a0) {
+        if sh_nul_contains(SH_CLI_VERBS_NUL, a0) {
             verb.append(a0);
             firstarg = 1;
+        } else if a0.len > 0 && a0[0] != '-' {
+            var a0_has_path = false;
+            for k in 0..a0.len {
+                if a0[k] == '/' || a0[k] == '\\' || a0[k] == '.' { a0_has_path = true; break; }
+            }
+            if !a0_has_path {
+                let _ = lsp_host_ext_call(11, "verbs_nul", "", ext_verbs_nul);
+                let _ = lsp_host_ext_call(11, "verbs_nl", "", ext_verbs_nl);
+                ext_verbs_loaded = true;
+                all_verbs_nul.append(ext_verbs_nul[..]);
+                all_verbs_nl.append(ext_verbs_nl[..]);
+                if sh_nul_contains(ext_verbs_nul[..], a0) {
+                    verb.append(a0);
+                    firstarg = 1;
+                }
+            }
         }
     }
 
@@ -1996,6 +2058,14 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         let arg = args_nul[a_off[i]..(a_off[i] + a_len[i])];
         if arg == "--" { break; }
         if arg == "--help" || arg == "-h" {
+            if !ext_help_loaded {
+                let _ = lsp_host_ext_call(11, "overview", "", ext_overview);
+                let _ = lsp_host_ext_call(11, "help_kv", "", ext_help_kv);
+                let _ = lsp_host_ext_call(11, "compile_opts", "", ext_compile_opts);
+                let _ = lsp_host_ext_call(11, "lsp_usage", "", ext_lsp_usage);
+                let _ = lsp_host_ext_call(11, "lsp_opts", "", ext_lsp_opts);
+                ext_help_loaded = true;
+            }
             var h: u8[>..] = [];
             let _ = sh_build_help_text(h, verb[..], ext_overview[..], ext_compile_opts[..],
                                        ext_lsp_usage[..], ext_lsp_opts[..], ext_help_kv[..]);
@@ -2054,6 +2124,21 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     let rest_nul = if firstarg < a_off.len { args_nul[a_off[firstarg]..args_nul.len] } else { "" };
 
     if verb[..] == "completion" {
+        if !ext_verbs_loaded {
+            let _ = lsp_host_ext_call(11, "verbs_nul", "", ext_verbs_nul);
+            let _ = lsp_host_ext_call(11, "verbs_nl", "", ext_verbs_nl);
+            all_verbs_nul.append(ext_verbs_nul[..]);
+            all_verbs_nl.append(ext_verbs_nl[..]);
+            ext_verbs_loaded = true;
+        }
+        if !ext_help_loaded {
+            let _ = lsp_host_ext_call(11, "overview", "", ext_overview);
+            let _ = lsp_host_ext_call(11, "help_kv", "", ext_help_kv);
+            let _ = lsp_host_ext_call(11, "compile_opts", "", ext_compile_opts);
+            let _ = lsp_host_ext_call(11, "lsp_usage", "", ext_lsp_usage);
+            let _ = lsp_host_ext_call(11, "lsp_opts", "", ext_lsp_opts);
+            ext_help_loaded = true;
+        }
         let shell = if a_off.len > 1 { args_nul[a_off[1]..(a_off[1] + a_len[1])] } else { "" };
         var script: u8[>..] = [];
         let ok = sh_build_completion_script(script, shell, ext_overview[..], ext_compile_opts[..],
@@ -2073,6 +2158,21 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
         if a_off.len > 2 {
             write_stderr("k help takes at most one topic\n");
             return 1;
+        }
+        if !ext_verbs_loaded {
+            let _ = lsp_host_ext_call(11, "verbs_nul", "", ext_verbs_nul);
+            let _ = lsp_host_ext_call(11, "verbs_nl", "", ext_verbs_nl);
+            all_verbs_nul.append(ext_verbs_nul[..]);
+            all_verbs_nl.append(ext_verbs_nl[..]);
+            ext_verbs_loaded = true;
+        }
+        if !ext_help_loaded {
+            let _ = lsp_host_ext_call(11, "overview", "", ext_overview);
+            let _ = lsp_host_ext_call(11, "help_kv", "", ext_help_kv);
+            let _ = lsp_host_ext_call(11, "compile_opts", "", ext_compile_opts);
+            let _ = lsp_host_ext_call(11, "lsp_usage", "", ext_lsp_usage);
+            let _ = lsp_host_ext_call(11, "lsp_opts", "", ext_lsp_opts);
+            ext_help_loaded = true;
         }
         let topic = if a_off.len > 1 { args_nul[a_off[1]..(a_off[1] + a_len[1])] } else { "" };
         if topic == "--man" {
@@ -2731,6 +2831,14 @@ fn sh_cli_main(args_nul: const u8[:]) -> i64 {
     }
     if file_count == 0 {
         if wants_json { return cli_usage_error(verb[..], true, "no input file given"); }
+        if !ext_help_loaded {
+            let _ = lsp_host_ext_call(11, "overview", "", ext_overview);
+            let _ = lsp_host_ext_call(11, "help_kv", "", ext_help_kv);
+            let _ = lsp_host_ext_call(11, "compile_opts", "", ext_compile_opts);
+            let _ = lsp_host_ext_call(11, "lsp_usage", "", ext_lsp_usage);
+            let _ = lsp_host_ext_call(11, "lsp_opts", "", ext_lsp_opts);
+            ext_help_loaded = true;
+        }
         var help: u8[>..] = [];
         let _ = sh_build_help_text(help, verb[..], ext_overview[..], ext_compile_opts[..],
                                    ext_lsp_usage[..], ext_lsp_opts[..], ext_help_kv[..]);

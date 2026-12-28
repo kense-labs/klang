@@ -21746,14 +21746,10 @@ recursive fn tc_eval_const_cond(nid: u32) -> bool {
     if n.kind == NK_UNARY && n.op == TK_NOT { return !tc_eval_const_cond(n.a); }
     if n.kind == NK_BINARY {
         if n.op == TK_ANDAND {
-            let l = tc_eval_const_cond(n.a);
-            let r = tc_eval_const_cond(n.b);
-            return l && r;
+            return tc_eval_const_cond(n.a) && tc_eval_const_cond(n.b);
         }
         if n.op == TK_OROR {
-            let l = tc_eval_const_cond(n.a);
-            let r = tc_eval_const_cond(n.b);
-            return l || r;
+            return tc_eval_const_cond(n.a) || tc_eval_const_cond(n.b);
         }
         if n.op == TK_EQ || n.op == TK_NEQ || n.op == TK_LT || n.op == TK_GT || n.op == TK_LTEQ || n.op == TK_GTEQ {
             var lv = TcVal {};

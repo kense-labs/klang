@@ -32,7 +32,7 @@ LLVM_SUBSYSTEMS = (
 
 def find_llvm_tool(name: str) -> list[str]:
     if sys.platform == "darwin":
-        r = subprocess.run(["xcrun", "--find", name], capture_output=True, text=True)
+        r = subprocess.run(["xcrun", "--find", name], capture_output=True, text=True, encoding="utf-8", errors="replace")
         if r.returncode == 0 and r.stdout.strip():
             return ["xcrun", name]
     found = shutil.which(name)

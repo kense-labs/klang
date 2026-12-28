@@ -290,7 +290,16 @@ K_API void k_provide_set_thread_hooks(k_provide_capture_fn cap, k_provide_attach
 static k_thread *k_threads;
 static int64_t k_numthreads;
 static k_mutex k_threads_mutex = K_MUTEX_INIT;
+/* Keep `k_threads_done` for quiescent waits (`while (k_threads) ...`), signaled
+   only when the last worker exits; bucket per-id waiters to avoid wake storms. */
 static k_cond k_threads_done = K_COND_INIT;
+#define K_THREAD_DONE_BUCKETS 16
+static k_cond k_threads_done_b[K_THREAD_DONE_BUCKETS] = {
+    K_COND_INIT, K_COND_INIT, K_COND_INIT, K_COND_INIT,
+    K_COND_INIT, K_COND_INIT, K_COND_INIT, K_COND_INIT,
+    K_COND_INIT, K_COND_INIT, K_COND_INIT, K_COND_INIT,
+    K_COND_INIT, K_COND_INIT, K_COND_INIT, K_COND_INIT,
+};
 
 /* The contained workers that aborted, from which thread_wait answers: a bit
    for each one's id, and the messages of their aborts (k_fail) that no
@@ -373,9 +382,11 @@ static void *k_thread_main(void *p)
     k_thread **slot = &k_threads;
     while (*slot != t) slot = &(*slot)->next;
     *slot = t->next;
-    if (aborted) k_aborted_add(t->id, contain.msg, contain.len);
+    int64_t tid = t->id;
+    if (aborted) k_aborted_add(tid, contain.msg, contain.len);
     free(t);
-    k_cond_broadcast(&k_threads_done);
+    k_cond_broadcast(&k_threads_done_b[(uint64_t)tid & (K_THREAD_DONE_BUCKETS - 1)]);
+    if (!k_threads) k_cond_broadcast(&k_threads_done);
     k_mutex_unlock(&k_threads_mutex);
     #ifdef _WIN32
         return 0;
@@ -465,7 +476,7 @@ K_API uint8_t k_thread_wait(int64_t id, uint8_t **msg, int64_t *len,
         k_thread *t = k_threads;
         while (t && t->id != id) t = t->next;
         if (!t) break;
-        k_cond_wait(&k_threads_done, &k_threads_mutex);
+        k_cond_wait(&k_threads_done_b[(uint64_t)id & (K_THREAD_DONE_BUCKETS - 1)], &k_threads_mutex);
     }
     uint8_t returned = 1;
     if (msg) {
@@ -553,6 +564,8 @@ K_API void k_qinit(k_queue *q) {
 /* Allocates and copies before it takes the lock, so the lock is held only
    to check the limit and link the node. */
 K_API uint8_t k_qput(k_queue *q, const void *data, int64_t size) {
+    if (size < 0 || (size_t)size > SIZE_MAX - sizeof(k_qnode))
+        k_panic("invalid message size in qput");
     struct k_qstate *s = *q;
     k_qnode *n = (k_qnode *)malloc(sizeof(k_qnode) + (size_t)size);
     if (!n) k_panic("out of memory in qput");

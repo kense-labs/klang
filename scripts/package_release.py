@@ -143,7 +143,7 @@ def package_libraries(name, rspdir, build, out):
                 fail(f"package {name}: {rsp} names the build tree in {item!r}, "
                      f"which a release cannot carry")
             items.append(item)
-        (out / f"link-{style}.rsp").write_text(rsp_text(items), encoding="utf-8", newline="\n")
+        (out / f"link-{style}.rsp").write_bytes(rsp_text(items).encode("utf-8"))
     for rel, src in copied.items():
         copy_file(src, out / rel)
 
@@ -180,8 +180,8 @@ def package_cordis(build, config, out):
         copy_file(cordis_src / header, out / "include/cordis" / header)
     pkg_src = REPO_ROOT / "extensions/cordis/pkg"
     pkg_dst = out / "extensions/cordis/pkg"
-    for name in ("cordis.k", "cordis_cli.k"):
-        copy_file(pkg_src / name, pkg_dst / name)
+    for src in sorted(pkg_src.glob("*.k")):
+        copy_file(src, pkg_dst / src.name)
     shutil.copytree(pkg_src / "cli", pkg_dst / "cli")
     copy_file(REPO_ROOT / "extensions/cordis/examples/cli_demo.k", out / "extensions/cordis/examples/cli_demo.k")
     cli_name = "k-cordis" + EXE_SUFFIX
@@ -192,8 +192,9 @@ def package_cordis(build, config, out):
     if cli:
         copy_file(cli, out / cli_name)
     for ext_name in ("libk_cordis_ext.so", "libk_cordis_ext.dylib", "k_cordis_ext.dll"):
-        ext = build / "extensions/cordis" / ext_name
-        if ext.exists():
+        ext = next((p for p in (build / "extensions/cordis" / config / ext_name,
+                                build / "extensions/cordis" / ext_name) if p.exists()), None)
+        if ext:
             copy_file(ext, out / "lib" / ext_name)
 
 

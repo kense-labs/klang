@@ -1115,6 +1115,13 @@ class TestToolchain(unittest.TestCase):
                 mod._vs_probed = False
                 with mock.patch.object(subprocess, "run", side_effect=[
                     subprocess.CompletedProcess([], 0, str(vs_inst) + "\n", ""),
+                    subprocess.CompletedProcess([], 1, "", "vcvars boom\n"),
+                ]), mock.patch("sys.stderr", new_callable=io.StringIO) as err_buf:
+                    self.assertIsNone(mod.msvc_root())
+                    self.assertIn("vcvars boom", err_buf.getvalue())
+                mod._vs_probed = False
+                with mock.patch.object(subprocess, "run", side_effect=[
+                    subprocess.CompletedProcess([], 0, str(vs_inst) + "\n", ""),
                     subprocess.CompletedProcess([], 0, "FOO_VS_VAR=bar\nNOSEP\n", ""),
                 ]):
                     self.assertEqual(mod.msvc_root(), vs_inst)

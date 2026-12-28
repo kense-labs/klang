@@ -206,8 +206,9 @@ def main() -> None:
 
     print("== 2. TLA+ TLC Model Checking (Claims + FFI + Cache Soundness) ==")
     tla_jar = find_tla_jar()
+    require_tlc = (os.environ.get("REQUIRE_TLC") == "1") or ("--require-tlc" in sys.argv[1:])
     if tla_jar is None:
-        if os.environ.get("REQUIRE_TLC") == "1":
+        if require_tlc:
             raise SystemExit("ERROR: tla2tools.jar not found")
         print("  [TLC SKIP] tla2tools.jar not installed (Z3 proofs passed)")
         return
@@ -226,7 +227,8 @@ def main() -> None:
         "    AbortFreeImpliesNoKept\n"
         "    ReportingNeverHitsCache\n"
         "    CertBindsAllSpecs\n"
-        "    VerifyCertDetectsTampering\n",
+        "    VerifyCertDetectsTampering\n"
+        "    CrossCheckDisagreementFailsClosed\n",
         encoding="utf-8",
     )
     try:
@@ -247,7 +249,8 @@ def main() -> None:
         "    AbortFreeImpliesNoKept\n"
         "    ReportingNeverHitsCache\n"
         "    CertBindsAllSpecs\n"
-        "    VerifyCertDetectsTampering\n",
+        "    VerifyCertDetectsTampering\n"
+        "    CrossCheckDisagreementFailsClosed\n",
         encoding="utf-8",
     )
     try:

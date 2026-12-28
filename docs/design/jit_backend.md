@@ -139,6 +139,13 @@ When workers or attached foreign threads remain, the CLI flushes stdout and
 stderr and uses `_Exit` to avoid waiting on locks. Join threads explicitly
 when their cleanup, finalizers or output must complete.
 
+A thread launched by `ffi::thread_spawn_raw` hands its launch reservation
+to the host destructor before running user code. A library-created thread
+registers on first use of JIT C TLS or entry into K. Repeated callbacks
+and callbacks after C TLS access share one registration. Normal return,
+`pthread_exit` and `ExitThread` all release it, even if the thread never
+entered K. Forced thread termination can bypass OS destructors.
+
 ### TLS in included C
 
 A header passed with `--include` can define C11 `_Thread_local` or GNU
@@ -160,6 +167,11 @@ cannot initialize a static pointer. To access native TLS in a separately
 compiled library, export a function that looks up the value on the calling
 thread. The JIT does not import another module's native TLS relocations.
 
+ELF TLS offsets, Mach-O thread-local variable descriptors and Windows
+module TLS indices all require resolution on the current thread. Never
+cache a resolved address across threads. The JIT rejects evaluated uses
+of TLS objects with only an `extern` declaration.
+
 ### Native math
 
 The embedded JIT binds math functions from the host C runtime, including
@@ -177,9 +189,17 @@ coverage.
 
 ### Backtraces and bounds checking
 
-`config.h` enables `CONFIG_TCC_BACKTRACE` for in-memory runs without `bt-exe.o`
-or `bt-log.o` (so no Windows SDK headers are needed in the staged TinyCC tree),
-while bounds checking (`CONFIG_TCC_BCHECK`) stays off. Under `k run --debug`,
+`config.h` enables `CONFIG_RUNMEM_RO 1` on all desktop platforms (separating
+RX executable code pages from RW data/bss pages instead of leaving Linux and
+Windows JIT memory RWX) and enables `CONFIG_TCC_BACKTRACE` for in-memory runs
+without `bt-exe.o` or `bt-log.o` (so no Windows SDK headers are needed in the
+staged TinyCC tree), while bounds checking (`CONFIG_TCC_BCHECK`) stays off. On
+Windows x64, `tccrun.c` retains the registered VEH handle and removes it via
+`RemoveVectoredExceptionHandler` once the last backtrace context unlinks.
+In the hosted runtime (`src/jit_runtime.c`), per-thread JIT TLS slots use a
+pointer-stable open-addressing hash table with an irreversible
+`k_jit_torn_down` flag to prevent re-registration after thread destructor
+teardown. Under `k run --debug`,
 TinyCC records in-memory line and function tables following `#line` and prints
 K stack backtraces on both K runtime check failures (`k_fail`/`k_panic`) and
 native crashes, with K's own data-stack fault handler remaining in front;

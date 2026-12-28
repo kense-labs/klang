@@ -57,6 +57,9 @@ typedef struct rt_context
 static rt_context *g_rc;
 static int signal_set;
 static void set_exception_handler(void);
+#ifdef _WIN64
+static void unset_exception_handler(void);
+#endif
 #endif /* def CONFIG_TCC_BACKTRACE */
 
 typedef struct rt_frame {
@@ -582,6 +585,12 @@ static void st_unlink(TCCState *s1)
     rt_wait_sem();
 #ifdef CONFIG_TCC_BACKTRACE
     ptr_unlink(&g_rc, s1->rc, offsetof(rt_context, next));
+# ifdef _WIN64
+    if (NULL == g_rc && signal_set) {
+        unset_exception_handler();
+        signal_set = 0;
+    }
+# endif
 #endif
     ptr_unlink(&g_s1, s1, offsetof(TCCState, next));
     rt_post_sem();
@@ -1446,13 +1455,29 @@ static long __stdcall cpu_exception_handler(EXCEPTION_POINTERS *ex_info)
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
+#ifdef _WIN64
+static PVOID tcc_veh_handle;
+#endif
 /* Generate a stack backtrace when a CPU exception occurs. */
 static void set_exception_handler(void)
 {
 #ifdef _WIN64
-    AddVectoredExceptionHandler(1, cpu_exception_handler);
+    if (!tcc_veh_handle)
+        tcc_veh_handle = AddVectoredExceptionHandler(1, cpu_exception_handler);
 #else
     SetUnhandledExceptionFilter(cpu_exception_handler);
+#endif
+}
+
+static void unset_exception_handler(void)
+{
+#ifdef _WIN64
+    if (tcc_veh_handle) {
+        RemoveVectoredExceptionHandler(tcc_veh_handle);
+        tcc_veh_handle = NULL;
+    }
+#else
+    SetUnhandledExceptionFilter(NULL);
 #endif
 }
 

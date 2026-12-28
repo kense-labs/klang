@@ -2491,13 +2491,13 @@ def main():
                     probe_sh = (f"source '{script}'; t() {{ COMP_WORDS=(\"$@\"); "
                                 "COMP_CWORD=$(( ${#COMP_WORDS[@]} - 1 )); COMPREPLY=(); _k; "
                                 "echo \"${COMPREPLY[*]}\"; }; t k bu; t k build --dr; t k complete_m")
-                    r2 = subprocess.run(["bash", "-c", probe_sh], capture_output=True, text=True,
+                    r2 = subprocess.run(["bash", "-c", probe_sh], capture_output=True, text=True, encoding="utf-8", errors="replace",
                                         cwd=probe_dir)
                     lines = r2.stdout.splitlines()
                     checks.append(("completion bash, run", lines == ["build", "--dry-run", "complete_me.k"],
                                    r2.stdout + r2.stderr))
                 else:
-                    r2 = subprocess.run(["zsh", "-n", str(script)], capture_output=True, text=True)
+                    r2 = subprocess.run(["zsh", "-n", str(script)], capture_output=True, text=True, encoding="utf-8", errors="replace")
                     checks.append(("completion zsh parses", r2.returncode == 0, r2.stderr))
         code, out, err = tc.run_capture([exe, "completion", "tcsh"])
         checks.append(("completion tcsh (refused)", code == 1 and "bash, zsh, fish or powershell" in err,
@@ -2510,7 +2510,7 @@ def main():
         if shutil.which("groff") and os.name != "nt":
             page = gendir / "k.1"
             tc.write_text(page, man)
-            r2 = subprocess.run(["groff", "-man", "-ww", "-z", str(page)], capture_output=True, text=True)
+            r2 = subprocess.run(["groff", "-man", "-ww", "-z", str(page)], capture_output=True, text=True, encoding="utf-8", errors="replace")
             checks.append(("help --man is a man page groff reads without warnings",
                            r2.returncode == 0 and not r2.stderr, r2.stderr))
         # Less than a page or two of data stack is no reservation to run on.
@@ -2575,7 +2575,7 @@ def main():
         # A control character in what it reports is escaped, not lost.
         home = str(gendir / "home\twith a tab")
         tab = subprocess.run([str(exe), "toolchain", "--json"], capture_output=True, text=True,
-                             errors="replace", env=dict(os.environ, K_HOME=home))
+                             encoding="utf-8", errors="replace", env=dict(os.environ, K_HOME=home))
         try:
             good = json.loads(tab.stdout).get("home") == home.replace("\\", "/")
         except ValueError:
@@ -2585,7 +2585,7 @@ def main():
         fakebin = gendir / "fakebin"
         (fakebin / "git").mkdir(parents=True, exist_ok=True)
         found = subprocess.run([str(exe), "toolchain", "--json"], capture_output=True, text=True,
-                               errors="replace",
+                               encoding="utf-8", errors="replace",
                                env=dict(os.environ, PATH=os.pathsep.join(
                                    [str(fakebin), os.environ.get("PATH", "")])))
         try:
@@ -2608,7 +2608,7 @@ def main():
                     "PROGRAMFILES": str(nowhere), "PROGRAMW6432": str(nowhere),
                     "PROGRAMFILES(X86)": str(nowhere)})
         nocc = subprocess.run([str(exe), "toolchain"], capture_output=True, text=True,
-                              errors="replace", env=env)
+                              encoding="utf-8", errors="replace", env=env)
         names = re.search(r"cannot find a C compiler \(looked for ([^)]*)\)", nocc.stdout)
         checks.append(("toolchain with no C compiler",
                        nocc.returncode == 1 and names is not None and

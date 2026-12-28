@@ -189,9 +189,9 @@ def msvc_root():
                / "Microsoft Visual Studio" / "Installer" / "vswhere.exe")
     if not vswhere.exists():
         return None
-    r = subprocess.run([str(vswhere), "-latest", "-prerelease",
+    r = subprocess.run([str(vswhere), "-latest", "-prerelease", "-products", "*",
                         "-property", "installationPath"],
-                       capture_output=True, text=True, errors="replace")
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
     lines = [l for l in r.stdout.splitlines() if l.strip()]
     if r.returncode != 0 or not lines:
         return None
@@ -201,8 +201,13 @@ def msvc_root():
         return None
     # As one command line rather than an argument list: cmd.exe does not read
     # the backslash-escaped quotes that the list form would produce.
-    env = subprocess.run(f'"{vcvars}" >nul 2>&1 && set', shell=True,
-                         capture_output=True, text=True, errors="replace")
+    env = subprocess.run(f'chcp 65001 >nul && call "{vcvars}" >nul && set', shell=True,
+                         capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if env.returncode != 0:
+        err = (env.stderr or "").strip()
+        if err:
+            print(f"warning: vcvars64 failed ({env.returncode}): {err}", file=sys.stderr)
+        return None
     for line in env.stdout.splitlines():
         key, sep, val = line.partition("=")
         if sep:
@@ -293,7 +298,7 @@ class CC:
             # asking for them by name fails.
             if not IS_WINDOWS:
                 argv += ["-pthread", "-lm"] + (["-ldl"] if sys.platform.startswith("linux") else [])
-        r = subprocess.run(argv, capture_output=True, text=True, errors="replace")
+        r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace")
         output = (r.stdout or "") + (r.stderr or "")
         if log:
             write_text(log, output)
@@ -349,7 +354,7 @@ class CC:
             if not IS_WINDOWS:
                 argv.append("-fPIC")
             argv += [*map(str, sources), "-o", str(out)]
-        r = subprocess.run(argv, capture_output=True, text=True, errors="replace")
+        r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace")
         return r.returncode == 0, (r.stdout or "") + (r.stderr or "")
 
     def compile_object(self, source, out, *, opt=None, defines=(), extra=()):
@@ -360,7 +365,7 @@ class CC:
             argv += ["/c", str(source), f"/Fo:{out}"]
         else:
             argv += ["-c", str(source), "-o", str(out)]
-        r = subprocess.run(argv, capture_output=True, text=True, errors="replace")
+        r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace")
         return r.returncode == 0, (r.stdout or "") + (r.stderr or "")
 
 
@@ -419,7 +424,7 @@ class KlangRuntime:
 
 def _first_line(argv, stderr_too=False):
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, errors="replace")
+        r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace")
     except OSError:
         return ""
     text = r.stdout if not stderr_too else (r.stderr or "") + (r.stdout or "")

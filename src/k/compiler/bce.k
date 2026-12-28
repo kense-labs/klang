@@ -1137,7 +1137,6 @@ fn bce_brk_record() {
     if has_defers { bce_flow_restore_pop(pre_d); }
 }
 
-
 recursive fn bce_probe_right(bin_nid: u32) {
     let bn = g_ast_nodes[bin_nid as i64];
     var has_idx = false;

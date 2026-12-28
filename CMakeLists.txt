@@ -448,6 +448,9 @@ set(K_SELFHOST_STDLIB_DEPS
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/os.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/ffi.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/hash.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/hex.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/crypto.k"
+    "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/crypto/ed25519.k"
     "${CMAKE_CURRENT_SOURCE_DIR}/stdlib/archive/zip.k"
 )
 file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/generated/stage1")

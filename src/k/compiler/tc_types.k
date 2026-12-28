@@ -2735,7 +2735,7 @@ recursive fn tc_contains_index_type_walk(tid: u32, vbase: i64) -> bool {
     if t.kind == TY_VARIANT {
         let ei = tc_get_enum_inst(t.sub);
         if ei == NO_ID || tc_stopped() { return false; }
-        let tag = 0xC0000000 | (ei * 64 + t.variant_idx);
+        let tag = 0xC0000000 | (ei * 4096 + t.variant_idx);
         var vi = vbase;
         while vi < g_tc_tmp_vis.len { if g_tc_tmp_vis[vi] == tag { return false; } vi += 1; }
         g_tc_tmp_vis.push(tag);

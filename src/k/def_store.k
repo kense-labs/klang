@@ -8,7 +8,7 @@
 //                       + struct/enum layouts & invariants + const values.
 //       2. `body_hash`: canonical AST of function body (`dump_node`).
 //   - Powers:
-//       1. `builtin-v7` modular `k verify` proof cache: editing a comment, an unrelated
+//       1. `builtin-v10` modular `k verify` proof cache: editing a comment, an unrelated
 //          function, or a non-spec/non-compute callee's body (with unchanged contract)
 //          preserves caller proof cache hits with fail-closed soundness.
 //       2. `k test --affected`: reverse-reachability closure over changed definitions.
@@ -294,8 +294,9 @@ recursive fn ds_collect_type_refs(tid: u32, structs: u32[>..]&, enums: u32[>..]&
 
 recursive fn ds_walk_node_deps(nid: u32, callees: u32[>..]&, structs: u32[>..]&,
                                enums: u32[>..]&, globals: u32[>..]&,
-                               uses_compute: bool&, depth: i64) {
-    if nid == NO_ID || nid >= g_ast_nodes.len || depth > 128 { return; }
+                               uses_compute: bool&, truncated: bool&, depth: i64) {
+    if nid == NO_ID || nid >= g_ast_nodes.len { return; }
+    if depth > 512 { truncated = true; return; }
     if nid < g_tc_nty.len && g_tc_nty[nid as i64] != NO_ID {
         ds_collect_type_refs(g_tc_nty[nid as i64], structs, enums, 0);
     }
@@ -313,8 +314,8 @@ recursive fn ds_walk_node_deps(nid: u32, callees: u32[>..]&, structs: u32[>..]&,
     }
     if k == NK_PROVE_BY {
         if (n.flags & NF_FLAG0) != 0 { uses_compute = true; }
-        ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, depth + 1);
-        ds_walk_node_deps(n.b, callees, structs, enums, globals, uses_compute, depth + 1);
+        ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
+        ds_walk_node_deps(n.b, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
         return;
     }
     if k == NK_REVEAL {
@@ -348,29 +349,29 @@ recursive fn ds_walk_node_deps(nid: u32, callees: u32[>..]&, structs: u32[>..]&,
                     di += 1;
                 }
                 if ci.fv_body != NO_ID {
-                    ds_walk_node_deps(ci.fv_body, callees, structs, enums, globals, uses_compute, depth + 1);
+                    ds_walk_node_deps(ci.fv_body, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
                 }
             }
         }
-        ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, depth + 1);
+        ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
         let cd = g_ast_calls[n.b as i64];
         var ai: u32 = 0;
         while ai < cd.args_len {
-            ds_walk_node_deps(g_ast_node_ids[(cd.args_off + ai) as i64], callees, structs, enums, globals, uses_compute, depth + 1);
+            ds_walk_node_deps(g_ast_node_ids[(cd.args_off + ai) as i64], callees, structs, enums, globals, uses_compute, truncated, depth + 1);
             ai += 1;
         }
         if cd.trailing != NO_ID {
-            ds_walk_node_deps(cd.trailing, callees, structs, enums, globals, uses_compute, depth + 1);
+            ds_walk_node_deps(cd.trailing, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
         }
         return;
     }
     if k == NK_BLOCK {
         var i: u32 = 0;
         while i < n.b {
-            ds_walk_node_deps(g_ast_node_ids[(n.a + i) as i64], callees, structs, enums, globals, uses_compute, depth + 1);
+            ds_walk_node_deps(g_ast_node_ids[(n.a + i) as i64], callees, structs, enums, globals, uses_compute, truncated, depth + 1);
             i += 1;
         }
-        ds_walk_node_deps(n.c, callees, structs, enums, globals, uses_compute, depth + 1);
+        ds_walk_node_deps(n.c, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
         return;
     }
     if k == NK_VARDECL {
@@ -378,38 +379,50 @@ recursive fn ds_walk_node_deps(nid: u32, callees: u32[>..]&, structs: u32[>..]&,
         if vd.type_id != NO_ID { ds_collect_type_refs(vd.type_id, structs, enums, 0); }
         var i: u32 = 0;
         while i < vd.inits_len {
-            ds_walk_node_deps(g_ast_node_ids[(vd.inits_off + i) as i64], callees, structs, enums, globals, uses_compute, depth + 1);
+            ds_walk_node_deps(g_ast_node_ids[(vd.inits_off + i) as i64], callees, structs, enums, globals, uses_compute, truncated, depth + 1);
             i += 1;
         }
         return;
     }
     if k == NK_IFEXPR || k == NK_SLICEEXPR {
-        ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, depth + 1);
-        ds_walk_node_deps(n.b, callees, structs, enums, globals, uses_compute, depth + 1);
-        ds_walk_node_deps(n.c, callees, structs, enums, globals, uses_compute, depth + 1);
+        ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
+        ds_walk_node_deps(n.b, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
+        ds_walk_node_deps(n.c, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
         return;
     }
     if k == NK_MATCHEXPR {
-        ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, depth + 1);
+        ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
         var i: u32 = 0;
         while i < n.c {
-            ds_walk_node_deps(g_ast_arms[(n.b + i) as i64].body, callees, structs, enums, globals, uses_compute, depth + 1);
+            ds_walk_node_deps(g_ast_arms[(n.b + i) as i64].body, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
             i += 1;
         }
         return;
     }
-    if k == NK_WHILE || k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_ASSIGN {
-        ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, depth + 1);
-        ds_walk_node_deps(n.b, callees, structs, enums, globals, uses_compute, depth + 1);
+    if k == NK_WHILE {
+        ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
+        ds_walk_node_deps(n.b, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
+        ds_walk_node_deps(n.c, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
+        let ioff, ilen = ast_while_invs(nid);
+        var ii: u32 = 0;
+        while ii < ilen {
+            ds_walk_node_deps(g_ast_node_ids[(ioff + ii) as i64], callees, structs, enums, globals, uses_compute, truncated, depth + 1);
+            ii += 1;
+        }
+        return;
+    }
+    if k == NK_BINARY || k == NK_INDEX || k == NK_RANGEEXPR || k == NK_ASSIGN {
+        ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
+        ds_walk_node_deps(n.b, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
         return;
     }
     if k == NK_FORLOOP {
         let fd = g_ast_fors[n.b as i64];
-        ds_walk_node_deps(fd.iter, callees, structs, enums, globals, uses_compute, depth + 1);
-        ds_walk_node_deps(fd.body, callees, structs, enums, globals, uses_compute, depth + 1);
+        ds_walk_node_deps(fd.iter, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
+        ds_walk_node_deps(fd.body, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
         var ii: u32 = 0;
         while ii < fd.invs_len {
-            ds_walk_node_deps(g_ast_contracts[(fd.invs_off + ii) as i64].expr, callees, structs, enums, globals, uses_compute, depth + 1);
+            ds_walk_node_deps(g_ast_contracts[(fd.invs_off + ii) as i64].expr, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
             ii += 1;
         }
         return;
@@ -417,21 +430,21 @@ recursive fn ds_walk_node_deps(nid: u32, callees: u32[>..]&, structs: u32[>..]&,
     if k == NK_RETURN {
         var i: u32 = 0;
         while i < n.b {
-            ds_walk_node_deps(g_ast_node_ids[(n.a + i) as i64], callees, structs, enums, globals, uses_compute, depth + 1);
+            ds_walk_node_deps(g_ast_node_ids[(n.a + i) as i64], callees, structs, enums, globals, uses_compute, truncated, depth + 1);
             i += 1;
         }
         return;
     }
     if k == NK_ARRAYLIT {
         if (n.flags & NF_FLAG1) != 0 {
-            ds_walk_node_deps(n.c, callees, structs, enums, globals, uses_compute, depth + 1);
+            ds_walk_node_deps(n.c, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
         } else if (n.flags & NF_FLAG0) != 0 {
-            ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, depth + 1);
-            ds_walk_node_deps(n.b, callees, structs, enums, globals, uses_compute, depth + 1);
+            ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
+            ds_walk_node_deps(n.b, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
         } else {
             var i: u32 = 0;
             while i < n.b {
-                ds_walk_node_deps(g_ast_node_ids[(n.a + i) as i64], callees, structs, enums, globals, uses_compute, depth + 1);
+                ds_walk_node_deps(g_ast_node_ids[(n.a + i) as i64], callees, structs, enums, globals, uses_compute, truncated, depth + 1);
                 i += 1;
             }
         }
@@ -441,41 +454,53 @@ recursive fn ds_walk_node_deps(nid: u32, callees: u32[>..]&, structs: u32[>..]&,
         let sd = g_ast_slits[n.b as i64];
         if sd.type_id != NO_ID { ds_collect_type_refs(sd.type_id, structs, enums, 0); }
         if sd.spread != NO_ID {
-            ds_walk_node_deps(sd.spread, callees, structs, enums, globals, uses_compute, depth + 1);
+            ds_walk_node_deps(sd.spread, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
         }
         var i: u32 = 0;
         while i < sd.inits_len {
-            ds_walk_node_deps(g_ast_inits[(sd.inits_off + i) as i64].val, callees, structs, enums, globals, uses_compute, depth + 1);
+            ds_walk_node_deps(g_ast_inits[(sd.inits_off + i) as i64].val, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
             i += 1;
         }
         return;
     }
     if k == NK_FUNVAL {
         let fv = g_ast_funvals[n.b as i64];
-        ds_walk_node_deps(fv.body, callees, structs, enums, globals, uses_compute, depth + 1);
+        ds_walk_node_deps(fv.body, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
         return;
     }
     if k == NK_QUANT {
-        ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, depth + 1);
-        ds_walk_node_deps(n.b, callees, structs, enums, globals, uses_compute, depth + 1);
-        ds_walk_node_deps(n.c, callees, structs, enums, globals, uses_compute, depth + 1);
+        ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
+        ds_walk_node_deps(n.b, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
+        ds_walk_node_deps(n.c, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
         return;
     }
     if k == NK_CONSTFOR || k == NK_CONSTIF {
         if nid < g_tc_naux.len && g_tc_naux[nid as i64] != NO_ID {
-            ds_walk_node_deps(g_tc_naux[nid as i64], callees, structs, enums, globals, uses_compute, depth + 1);
+            ds_walk_node_deps(g_tc_naux[nid as i64], callees, structs, enums, globals, uses_compute, truncated, depth + 1);
         }
         return;
     }
+    if k == NK_DOT {
+        if nid < g_tc_nsym.len {
+            let vid = g_tc_nsym[nid as i64];
+            if vid != NO_ID && vid < g_tc_vars.len && (g_tc_vars[vid as i64].flags & VF_ISGLOBAL) != 0 {
+                ds_push_unique_u32(globals, vid);
+            }
+        }
+        ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
+        return;
+    }
     if k == NK_LOOPEXPR || k == NK_EARLYBLOCK || k == NK_DEFER || k == NK_UNARY ||
-       k == NK_ASCAST || k == NK_DOT || k == NK_BREAK || k == NK_INCDEC || k == NK_INLINEBLOCK {
-        ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, depth + 1);
+       k == NK_ASCAST || k == NK_BREAK || k == NK_INCDEC || k == NK_INLINEBLOCK ||
+       k == NK_TRY_PROP || k == NK_FAIL {
+        ds_walk_node_deps(n.a, callees, structs, enums, globals, uses_compute, truncated, depth + 1);
     }
 }
 
 fn ds_collect_fn_deps(fid: u32, sp_id: u32, callees: u32[>..]&, structs: u32[>..]&,
-                      enums: u32[>..]&, globals: u32[>..]&, uses_compute: bool&) {
-    if fid == NO_ID || fid >= g_ast_fns.len { return; }
+                      enums: u32[>..]&, globals: u32[>..]&, uses_compute: bool&) -> bool {
+    var truncated = false;
+    if fid == NO_ID || fid >= g_ast_fns.len { return false; }
     let f = g_ast_fns[fid as i64];
     var pi: u32 = 0;
     while pi < f.params_len {
@@ -489,11 +514,11 @@ fn ds_collect_fn_deps(fid: u32, sp_id: u32, callees: u32[>..]&, structs: u32[>..
     }
     var ci: u32 = 0;
     while ci < f.contracts_len {
-        ds_walk_node_deps(g_ast_contracts[(f.contracts_off + ci) as i64].expr, callees, structs, enums, globals, uses_compute, 0);
+        ds_walk_node_deps(g_ast_contracts[(f.contracts_off + ci) as i64].expr, callees, structs, enums, globals, uses_compute, truncated, 0);
         ci += 1;
     }
     if f.decreases != NO_ID {
-        ds_walk_node_deps(f.decreases, callees, structs, enums, globals, uses_compute, 0);
+        ds_walk_node_deps(f.decreases, callees, structs, enums, globals, uses_compute, truncated, 0);
     }
     if sp_id != NO_ID && sp_id < g_tc_specs.len {
         let sp = g_tc_specs[sp_id as i64];
@@ -506,14 +531,16 @@ fn ds_collect_fn_deps(fid: u32, sp_id: u32, callees: u32[>..]&, structs: u32[>..
             spi += 1;
         }
         if sp.body != NO_ID {
-            ds_walk_node_deps(sp.body, callees, structs, enums, globals, uses_compute, 0);
+            ds_walk_node_deps(sp.body, callees, structs, enums, globals, uses_compute, truncated, 0);
         }
     } else if f.body != NO_ID {
-        ds_walk_node_deps(f.body, callees, structs, enums, globals, uses_compute, 0);
+        ds_walk_node_deps(f.body, callees, structs, enums, globals, uses_compute, truncated, 0);
     }
+    return truncated;
 }
 
 // Checks whether `start_fid` can reach `target_fid` in the call graph (mutual recursion soundness).
+// Conservatively returns `true` when the BFS limit is hit (fail-closed).
 fn ds_can_reach_fn(start_fid: u32, target_fid: u32) -> bool {
     if start_fid == NO_ID || target_fid == NO_ID { return false; }
     var visited: u32[>..] = [];
@@ -521,7 +548,8 @@ fn ds_can_reach_fn(start_fid: u32, target_fid: u32) -> bool {
     queue.push(start_fid);
     visited.push(start_fid);
     var head: i64 = 0;
-    while head < queue.len && visited.len < 256 {
+    while head < queue.len {
+        if visited.len >= 1024 { return true; }
         let cur = queue[head];
         head += 1;
         var cal: u32[>..] = [];
@@ -529,7 +557,7 @@ fn ds_can_reach_fn(start_fid: u32, target_fid: u32) -> bool {
         var en:  u32[>..] = [];
         var gl:  u32[>..] = [];
         var uc = false;
-        ds_collect_fn_deps(cur, NO_ID, cal, st, en, gl, uc);
+        let _ = ds_collect_fn_deps(cur, NO_ID, cal, st, en, gl, uc);
         var i: i64 = 0;
         while i < cal.len {
             let nxt = cal[i];
@@ -545,7 +573,7 @@ fn ds_can_reach_fn(start_fid: u32, target_fid: u32) -> bool {
 }
 
 // ============================================================================
-// Modular `builtin-v7` Proof Key Builder (Sound & Contract-Isolated)
+// Modular `builtin-v10` Proof Key Builder (Sound & Contract-Isolated)
 // ============================================================================
 
 fn ds_append_global_const_hash(vid: u32, out: u8[>..]&) {
@@ -561,11 +589,11 @@ fn ds_append_global_const_hash(vid: u32, out: u8[>..]&) {
     } else if gv.const_from != NO_ID && gv.const_from < g_ast_nodes.len {
         dump_node(out, gv.const_from, 0);
     } else {
-        // Fallback: dump matching top-level global declaration AST node so non-scalar consts are covered
+        // Fallback: match both fileidx and name so cross-namespace globals cannot collide
         var ti: i64 = 0;
         while ti < g_ast_topdecls.len {
             let dn = g_ast_nodes[g_ast_topdecls[ti] as i64];
-            if dn.kind == NK_VARDECL && (dn.flags & NF_FLAG3) != 0 {
+            if dn.kind == NK_VARDECL && (dn.flags & NF_FLAG3) != 0 && dn.fileidx == gv.fileidx {
                 let vd = g_ast_vardecls[dn.b as i64];
                 if vd.names_len > 0 && ast_span_eq(g_ast_spans[vd.names_off as i64], gv.name) {
                     dump_node(out, g_ast_topdecls[ti], 0);
@@ -582,11 +610,15 @@ fn ds_append_global_const_hash(vid: u32, out: u8[>..]&) {
 // verification from unrelated files, comments, and non-spec/non-compute callee
 // body edits while remaining 100% sound (fail-closed) when any contract,
 // revealed spec body, const global, struct invariant, or broadcast lemma changes.
-fn ds_build_modular_proof_key(fid: u32, sp_id: u32, clause_idx: i64, no_mutant: bool, out: u8[>..]&) {
+// Compute the 64-byte SHA-256 hex digest of a specialization's proof dependencies
+// (shared across all `ensures` clauses of `(fid, sp_id)`).
+// Leaves `out` empty if any dependency traversal exceeds safe limits (skip cache).
+fn ds_build_modular_proof_prefix(fid: u32, sp_id: u32, no_mutant: bool, out: u8[>..]&)
+    ensures valid_len: out.len == 0 || out.len == 64
+{
     out.clear();
-    var payload: u8[>..] = "builtin-v7\0";
+    var payload: u8[>..] = "builtin-v10\0";
     if no_mutant { payload.append("nm\0"); }
-    sh_append_i64(payload, clause_idx); payload.push(0);
 
     // 1. Own signature + body + specialized body
     ds_hash_fn_sig(fid, payload); payload.push(0);
@@ -624,7 +656,7 @@ fn ds_build_modular_proof_key(fid: u32, sp_id: u32, clause_idx: i64, no_mutant: 
     var enums:   u32[>..] = [];
     var globals: u32[>..] = [];
     var uses_compute = false;
-    ds_collect_fn_deps(fid, sp_id, callees, structs, enums, globals, uses_compute);
+    var truncated = ds_collect_fn_deps(fid, sp_id, callees, structs, enums, globals, uses_compute);
 
     // Queue of callees whose bodies must also be hashed (spec fns, by(compute), mutual recursion)
     var body_queue: u32[>..] = [];
@@ -644,13 +676,27 @@ fn ds_build_modular_proof_key(fid: u32, sp_id: u32, clause_idx: i64, no_mutant: 
     }
 
     var bq_head: i64 = 0;
-    while bq_head < body_queue.len && body_seen.len < 256 {
+    while bq_head < body_queue.len {
+        if body_seen.len >= 1024 { truncated = true; break; }
         let bfid = body_queue[bq_head];
         bq_head += 1;
         var sub_cal: u32[>..] = [];
         var sub_uc = false;
-        ds_collect_fn_deps(bfid, NO_ID, sub_cal, structs, enums, globals, sub_uc);
-        if sub_uc { uses_compute = true; }
+        if ds_collect_fn_deps(bfid, NO_ID, sub_cal, structs, enums, globals, sub_uc) {
+            truncated = true;
+        }
+        if sub_uc && !uses_compute {
+            uses_compute = true;
+            var ri_uc: i64 = 0;
+            while ri_uc < callees.len {
+                let rcf = callees[ri_uc];
+                if rcf != fid && rcf < g_ast_fns.len && !ds_contains_u32(body_seen[..], rcf) {
+                    body_seen.push(rcf);
+                    body_queue.push(rcf);
+                }
+                ri_uc += 1;
+            }
+        }
         var si: i64 = 0;
         while si < sub_cal.len {
             let sc = sub_cal[si];
@@ -665,6 +711,29 @@ fn ds_build_modular_proof_key(fid: u32, sp_id: u32, clause_idx: i64, no_mutant: 
             si += 1;
         }
     }
+
+    // Transitively expand nested struct field types and struct invariant dependencies
+    var st_exp_i: i64 = 0;
+    while st_exp_i < structs.len {
+        if st_exp_i >= 1024 { truncated = true; break; }
+        let st = g_ast_structs[structs[st_exp_i] as i64];
+        var sfi: u32 = 0;
+        while sfi < st.fields_len {
+            let fld = g_ast_fields[(st.fields_off + sfi) as i64];
+            if fld.type_id != NO_ID { ds_collect_type_refs(fld.type_id, structs, enums, 0); }
+            if fld.default_val != NO_ID {
+                ds_walk_node_deps(fld.default_val, callees, structs, enums, globals, uses_compute, truncated, 0);
+            }
+            sfi += 1;
+        }
+        var sii: u32 = 0;
+        while sii < st.invs_len {
+            ds_walk_node_deps(g_ast_contracts[(st.invs_off + sii) as i64].expr, callees, structs, enums, globals, uses_compute, truncated, 0);
+            sii += 1;
+        }
+        st_exp_i += 1;
+    }
+    if truncated { out.clear(); return; }
 
     ds_sort_u32(callees);
     ds_sort_u32(body_seen);
@@ -723,6 +792,26 @@ fn ds_build_modular_proof_key(fid: u32, sp_id: u32, clause_idx: i64, no_mutant: 
     }
 
     sh_sha256_hex(payload[..], out);
+    if out.len != 64 { out.clear(); }
+}
+
+fn ds_finalize_modular_proof_key(prefix: const u8[:], clause_idx: i64, out: u8[>..]&)
+    ensures valid_len: out.len == 0 || out.len == 64
+{
+    out.clear();
+    if prefix.len == 0 { return; }
+    var payload: u8[>..] = [];
+    payload.append(prefix);
+    payload.push(0);
+    sh_append_i64(payload, clause_idx);
+    sh_sha256_hex(payload[..], out);
+    if out.len != 64 { out.clear(); }
+}
+
+fn ds_build_modular_proof_key(fid: u32, sp_id: u32, clause_idx: i64, no_mutant: bool, out: u8[>..]&) {
+    var prefix: u8[>..] = [];
+    ds_build_modular_proof_prefix(fid, sp_id, no_mutant, prefix);
+    ds_finalize_modular_proof_key(prefix[..], clause_idx, out);
 }
 
 // ============================================================================
@@ -768,7 +857,7 @@ fn ds_serialize_index(out: u8[>..]&) {
             var en:  u32[>..] = [];
             var gl:  u32[>..] = [];
             var uc = false;
-            ds_collect_fn_deps(fid, NO_ID, cal, st, en, gl, uc);
+            let _ = ds_collect_fn_deps(fid, NO_ID, cal, st, en, gl, uc);
             ds_sort_u32(cal);
 
             out.append("FN\t");
@@ -821,7 +910,13 @@ fn ds_write_index_file(index_path: const u8[:]) -> bool {
     var data: u8[>..] = [];
     ds_serialize_index(data);
     if !fs_make_dirs(fs_dir_of(index_path)) { return false; }
-    return write_file_atomic(index_path, data[..]);
+    var lock_path: u8[>..] = [];
+    lock_path.append(index_path);
+    lock_path.append(".lock");
+    let lk = klang_sh_host_lock_acquire(lock_path[..], "", 0);
+    let ok = write_file_atomic(index_path, data[..]);
+    if lk > 0 { klang_sh_host_lock_release(lk); }
+    return ok;
 }
 
 // Looks up `(sig_hash, body_hash)` of `kind\tqname` in a saved `K_DEF_STORE_V1` snapshot.
@@ -882,7 +977,7 @@ fn ds_compute_reverse_impact(seeds: const u32[:], affected: u32[>..]&) {
                 var en:  u32[>..] = [];
                 var gl:  u32[>..] = [];
                 var uc = false;
-                ds_collect_fn_deps(fid, NO_ID, cal, st, en, gl, uc);
+                let _ = ds_collect_fn_deps(fid, NO_ID, cal, st, en, gl, uc);
                 var ci: i64 = 0;
                 while ci < cal.len {
                     if ds_contains_u32(affected[..], cal[ci]) {
@@ -912,7 +1007,13 @@ fn ds_diff_against_snapshot(prev_snapshot: const u8[:],
     var si:              i64      = 0;
     while si < g_ast_structs.len {
         let st = g_ast_structs[si];
-        if !st.broken && st.qname.len > 0 {
+        let pfi = st.fileidx as i64;
+        var is_std = false;
+        if pfi >= 0 && pfi < g_prog_files.len {
+            let pkg = g_prog_files[pfi].pkg as i64;
+            if pkg >= 0 && pkg < g_prog_pkgs.len && g_prog_pkgs[pkg].is_stdlib { is_std = true; }
+        }
+        if !is_std && !st.broken && st.qname.len > 0 && !st.task_frame && !st.task_erased {
             var cur_sh: u8[>..] = [];
             ds_hash_struct_sig(si as u32, cur_sh);
             var prev_sh: u8[>..] = [];
@@ -946,7 +1047,7 @@ fn ds_diff_against_snapshot(prev_snapshot: const u8[:],
                 var en:  u32[>..] = [];
                 var gl:  u32[>..] = [];
                 var uc = false;
-                ds_collect_fn_deps(fid, NO_ID, cal, st, en, gl, uc);
+                let _ = ds_collect_fn_deps(fid, NO_ID, cal, st, en, gl, uc);
                 var j: i64 = 0;
                 while j < st.len {
                     if ds_contains_u32(changed_structs[..], st[j]) { dirty = true; break; }
