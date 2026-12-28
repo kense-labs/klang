@@ -5109,6 +5109,22 @@ static void test_runtime_cov100(void) {
             chk(k_tls_client_open((int64_t)sv[0] + 1, sl_of("localhost"), sl_of(""), sl_of(""), sl_of(""), 0) == 0,
                 "cov100 tls client SSL_set_fd fail");
             k_rt_fi_tag = NULL;
+            {
+                /* Exercise both creation and cache hit of g_k_tls_default_client_ctx. */
+                const char *prev_ca_env = getenv("SSL_CERT_FILE");
+                char saved_ca_env[512] = "";
+                if (prev_ca_env && prev_ca_env[0]) {
+                    snprintf(saved_ca_env, sizeof saved_ca_env, "%s", prev_ca_env);
+                    unsetenv("SSL_CERT_FILE");
+                }
+                for (int pass = 0; pass < 2; pass++) {
+                    k_rt_fi_tag = "rt.os.tls_set_fd_fail";
+                    chk(k_tls_client_open((int64_t)sv[0] + 1, sl_of("localhost"), sl_of(""), sl_of(""), sl_of(""), 1) == 0,
+                        "cov100 tls client cached ctx SSL_set_fd fail");
+                    k_rt_fi_tag = NULL;
+                }
+                if (saved_ca_env[0]) setenv("SSL_CERT_FILE", saved_ca_env, 1);
+            }
 
             const char *cert_pem =
                 "-----BEGIN CERTIFICATE-----\n"
