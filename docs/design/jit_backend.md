@@ -110,33 +110,55 @@ impact on the project.
 ### Included C
 
 The hosted runtime calls the relocated entry point directly. Included C
-constructor/destructor and `atexit` hooks still need integration with this
+constructor and destructor attributes still need integration with this
 entry/exit path. Its staged standard-header aliases expose only the C
 declarations used by K, so arbitrary C depending on additional libc
 functions or SDK headers needs an explicit interface.
 
 ### Threads
 
-A program that spawns a worker or uses a queue (§11.2) is refused under this
-backend. TinyCC's in-memory runner rejects any section with `SHF_TLS`
-(`tccrun.c`: *thread-local storage not supported with -run*), and the runtime
-puts each thread program's globals pointer in thread-local storage whenever
-`K_NEED_THREADS` is set. The native runtime's TLS is supported by its host
-compiler, but the generated unit still needs TinyCC TLS support. The test
-runner reports the skipped fixtures and sample.
+K workers and typed queues use the same native runtime as a build.
+TinyCC cannot relocate `SHF_TLS` sections in memory. For threaded programs
+the generated code calls `k_jit_tls()` for the current stack block, globals
+pointer and entry/return state. Task state and non-local return channels use
+zero-initialized host TLS slots keyed by the addresses of their declarations.
+The native fault handler continues to use its own compiler-provided TLS.
 
-Possible directions:
+A worker releases its slots even after a contained abort. If main exits with
+workers still running, the process exits without unloading their code or
+waiting for blocked queue reads. Each K worker reserves space for two
+nested raw callbacks beyond its own data stacks. The POSIX thread key or
+Windows FLS destructor releases a foreign thread's stacks and TLS slots.
 
-* **Emulate thread-local storage in the runtime under `__TINYC__`**, over
-  `TlsAlloc`/`TlsGetValue` on Windows and `pthread_key_create`/
-  `pthread_getspecific` elsewhere. This is self-contained, perhaps thirty
-  lines, but it turns every access to the globals pointer into a call. Also,
-  the fault handler reads the region registry and the thread's stack bounds,
-  and `pthread_getspecific` is not formally async-signal-safe there. Measure
-  the cost on the benchmarks before committing to it.
-* **Teach TinyCC's runner to allocate a thread-local block.** This would address the limitation in
-  TinyCC itself and would require upstream work.
-* **Leave it refused.** The diagnostic already says to compile with `-o`.
+A library can retain a raw callback. The CLI keeps the code, arguments and
+main thread state valid through normal CRT finalization for raw exports and
+registered `atexit` handlers. The host owns foreign-thread cleanup, so OS
+destructors never need to jump into generated code. The host counts raw
+thread launches before handing them to the OS, including detached threads.
+When workers or attached foreign threads remain, the CLI flushes stdout and
+stderr and uses `_Exit` to avoid waiting on locks. Join threads explicitly
+when their cleanup, finalizers or output must complete.
+
+### TLS in included C
+
+A header passed with `--include` can define C11 `_Thread_local` or GNU
+`__thread` objects. On Windows it can also use `__declspec(thread)`.
+
+```c
+static _Thread_local int64_t counter = 40;
+static int64_t next_value(void) { return ++counter; }
+```
+
+The memory backend stores the relocated initializer as a template. On
+first use each thread receives its own aligned copy. Subsequent accesses
+and address-taking refer to that same copy until thread exit. The older
+`K_C_TLS(int64_t, counter)` accessor with `*counter()` remains available
+for zero-initialized values.
+
+Define the complete object before its first evaluated use. A TLS address
+cannot initialize a static pointer. To access native TLS in a separately
+compiled library, export a function that looks up the value on the calling
+thread. The JIT does not import another module's native TLS relocations.
 
 ### Native math
 

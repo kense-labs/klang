@@ -5622,14 +5622,12 @@ compiler's own description, pass by pass and analysis by analysis, is
   (`ulimit -s`), as for an executable. The program's own C is the same for
   both backends, and `-D` is written into that C rather than passed to a
   backend so that this stays true. What differs is the runtime around it.
-  The in-process build compiles the whole runtime with the program. The
-  file holds only the parts of the runtime that have to be inlined into the
-  program and declares the rest; `k --emit-runtime` writes that rest as
-  a C file of its own, built once and linked with every program
-  (`--standalone` writes a file that holds the whole runtime, as the
-  in-process build does). TinyCC does not optimize and cannot place
-  thread-local storage in an in-memory run, so a program that uses workers
-  (§11.2) is refused there (docs/design/jit_backend.md).
+  The in-process build uses a precompiled host runtime. It provides TLS
+  for worker programs (§11.2) because TinyCC cannot relocate native TLS
+  in memory (docs/design/jit_backend.md). A C file includes inline helpers
+  and declares the remaining runtime functions. `k --emit-runtime` writes
+  those functions to a separate C file for linking with multiple programs.
+  `--standalone` includes the complete runtime in the generated file.
 * **Fat references.** A callee that grows a resizable through a reference
   (`push` through a `f64[>..]&`) must know which data stack to bump. The
   compiler does not pin that stack per call site (§10.2): every reference

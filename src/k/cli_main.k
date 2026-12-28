@@ -660,6 +660,10 @@ fn cli_assemble_c(filename: const u8[:], c_predefs: const u8[:], c_head: const u
         out.append(c_head);
         sh_runtime_sections("runtime_ext.h\0runtime_os.h\0", coverage, out);
     }
+    // K_TLS is empty inside TinyCC. Never silently share included C state.
+    if embedded && includes_nul.len > 0 {
+        out.append("#undef K_TLS\n#define K_TLS _Thread_local\n");
+    }
     out.append("\n/* ---- includes ---- */\n");
     var ip: i64 = 0;
     while ip < includes_nul.len {
@@ -1804,15 +1808,10 @@ fn cli_run_one(file: const u8[:], cfg: CliConfig, cfg_buf: const u8[:],
                     }
                 }
                 if !done && cfg.jit {
-                    if usesthreads {
-                        fatal_err.append("JIT mode does not support threads yet (TinyCC cannot place thread-local storage in an in-memory run); compile with -o and a C compiler instead");
-                        code = 1; done = true;
-                    } else {
-                        if cfg.debug { jit_dbg_fns.append(comp_out[so[8]..(so[8] + sl[8])]); }
-                        cli_assemble_c(file, g_cg_predefs[..], g_cg_head[..], g_cg_result[..], g_cg_code[..],
-                                       ext_c_decls[..], "", usestasks, true, true, cfg.wasi, cfg.coverage,
-                                       cdefines_nul, includes_nul[..], outfile[..], program);
-                    }
+                    if cfg.debug { jit_dbg_fns.append(comp_out[so[8]..(so[8] + sl[8])]); }
+                    cli_assemble_c(file, g_cg_predefs[..], g_cg_head[..], g_cg_result[..], g_cg_code[..],
+                                   ext_c_decls[..], "", usestasks, true, true, cfg.wasi, cfg.coverage,
+                                   cdefines_nul, includes_nul[..], outfile[..], program);
                 }
             }
         }

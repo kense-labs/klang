@@ -3027,14 +3027,24 @@ fn cg_sort_cgstrs(arr: CgStr[>..<]&) {
     }
 }
 
+// Keep two disjoint callback frames above each thread program's own stacks.
+fn cg_callback_stacks(base: i64, stride: i64) -> i64
+    requires valid_base: 0 <= base && base <= 2147483647
+    requires valid_stride: 0 <= stride && stride <= 2147483647
+    ensures preserves_base: result >= base
+    ensures callback_space: result - base == stride * 2
+{
+    return base + stride * 2;
+}
+
 fn cg_emit_program_init() {
     cg_out_s(g_cg_data, cg_vis_def());
     cg_out_s(g_cg_data, "int k_program_initialized;\n");
     cg_out_s(g_cg_data, cg_vis_def());
-    cg_out_s(g_cg_data, "K_TLS int k_entry_state;\n");
+    cg_out_s(g_cg_data, "K_TLS int k_entry_state;\n#if defined(K_EMBEDDED_JIT) && K_NEED_THREADS\n#define k_entry_state (k_jit_tls()->entry_state)\n#endif\n");
     if g_cg_has_raw_export {
         cg_out_s(g_cg_data, cg_vis_def());
-        cg_out_s(g_cg_data, "K_TLS int k_raw_depth;\n");
+        cg_out_s(g_cg_data, "K_TLS int k_raw_depth;\n#if defined(K_EMBEDDED_JIT) && K_NEED_THREADS\n#define k_raw_depth (k_jit_tls()->raw_depth)\n#endif\n");
     }
     cg_bound_stacks();
     cg_main_roots(g_cg_e_u32);
@@ -3054,9 +3064,8 @@ fn cg_emit_program_init() {
             rfi += 1;
         }
     }
-    g_cg_raw_mainstacks = mainstacks;
     g_cg_raw_stride = raw_stride;
-    let total_stacks = mainstacks + (if g_cg_has_raw_export { raw_stride * 2 } else { 0 });
+    let total_stacks = cg_callback_stacks(mainstacks, raw_stride);
     let mfn = cg_main_fn();
     let mfi = if mfn != NO_ID { g_ast_fns[mfn as i64].fileidx } else { -1 };
     let mln = if mfn != NO_ID { g_ast_fns[mfn as i64].line } else { 0 };
@@ -3070,7 +3079,7 @@ fn cg_emit_program_init() {
         let wsf = g_ast_fns[g_tc_specs[wsp as i64].fn_id as i64];
         let wneed = g_cg_stk_need[cg_stk_slot(wsp)];
         let nneed = g_cg_stk_need[cg_stk_slot(NO_ID)];
-        let stacks = if wneed > nneed { wneed } else { nneed };
+        let stacks = cg_callback_stacks(if wneed > nneed { wneed } else { nneed }, raw_stride);
         let what = cg_cat_ss("thread program ", cg_str_from_ast(wsf.qname));
         cg_check_stack_limit(cg_str(what), stacks, wsf.fileidx, wsf.line);
         cg_emit_thread_thunk(wsp, stacks);
@@ -3080,7 +3089,7 @@ fn cg_emit_program_init() {
     }
 
     if g_cg_has_raw_export {
-        cg_out_s(g_cg_code, "static void k_program_init_inner(int argc, char **argv) {\n    if (k_program_initialized) return;\n");
+        cg_out_s(g_cg_code, "static void k_program_init_inner(int argc, char **argv) {\n    if (k_program_initialized) return;\n#ifdef K_EMBEDDED_JIT\n    k_jit_pin_callbacks();\n#endif\n");
         if g_cg_opts.sharedlibrary { cg_out_s(g_cg_code, "    k_raw_set_shared_mode();\n"); }
     } else {
         cg_out_s(g_cg_code, "static void k_program_init(int argc, char **argv) {\n    if (k_program_initialized) return;\n");
@@ -3265,9 +3274,7 @@ fn cg_emit_exports() {
         if is_raw {
             cg_out_s(g_cg_code, ") {\n    if (!k_stks) k_raw_enter();\n    int k_raw_prev = k_entry_state;\n");
             if si.needssp {
-                cg_out_s(g_cg_code, "    int k_raw_re = (k_raw_prev == 2);\n    int64_t k_raw_sp = 0;\n    if (k_raw_re) {\n        if (k_raw_depth >= 2) k_panic(\"export raw fn re-entry depth exceeded\");\n        k_raw_sp = ");
-                cg_out_i64(g_cg_code, g_cg_raw_mainstacks);
-                cg_out_s(g_cg_code, " + (int64_t)k_raw_depth * ");
+                cg_out_s(g_cg_code, "    int k_raw_re = (k_raw_prev == 2);\n    int64_t k_raw_sp = 0;\n    if (k_raw_re) {\n        if (k_raw_depth >= 2) k_panic(\"export raw fn re-entry depth exceeded\");\n        k_raw_sp = k_nstks - (2 - (int64_t)k_raw_depth) * ");
                 cg_out_i64(g_cg_code, g_cg_raw_stride);
                 cg_out_s(g_cg_code, ";\n        k_raw_depth++;\n    }\n");
             }
@@ -4219,7 +4226,7 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
     cg_find_split_root_params();
     if g_cg_from_next > 0 {
         cg_out_s(g_cg_data, cg_vis_def());
-        cg_out_s(g_cg_data, "K_TLS int32_t k_rf;\n");
+        cg_out_s(g_cg_data, "K_TLS int32_t k_rf;\n#if defined(K_EMBEDDED_JIT) && K_NEED_THREADS\n#define k_rf (k_jit_tls()->rf)\n#endif\n");
     }
     cg_emit_global_decls();
 
@@ -4321,8 +4328,8 @@ fn comp_codegen_program(opts: CgOptions, runtime_ext_text: const u8[:]) -> bool 
     if g_cg_usesthreads {
         cg_out_s(g_cg_predefs, "#define K_NEED_THREADS 1\n");
     } else if g_cg_has_raw_export {
-        // export raw functions may be called from foreign/spawned OS threads; enable TLS outside JIT/WASI.
-        cg_out_s(g_cg_predefs, "#if !defined(__TINYC__) && !defined(__wasi__)\n#define K_NEED_THREADS 1\n#endif\n");
+        // export raw functions may be called from foreign/spawned OS threads; use host TLS in the JIT.
+        cg_out_s(g_cg_predefs, "#if !defined(__wasi__)\n#define K_NEED_THREADS 1\n#endif\n");
     }
     if g_tc_has_task_loans || g_tc_has_task_resize_loans { cg_out_s(g_cg_predefs, "#define K_NEED_TASK_LOANS 1\n"); }
     if g_tc_has_task_resize_loans { cg_out_s(g_cg_predefs, "#define K_NEED_TASK_RESIZE_LOANS 1\n"); }

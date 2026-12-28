@@ -997,45 +997,54 @@ fn cg_ensure_er(sp: u32) -> CgStr {
     return name;
 }
 
+// Complete a channel declaration. TinyCC uses the declaration's address
+// as the key for a zero-initialized object of the same type on each thread.
+fn cg_channel_name(prefix: const u8[:], tid: CgStr, index: i64) {
+    let mark = cg_nest_mark();
+    cg_nest_s(prefix);
+    cg_nest_str(tid);
+    cg_nest_c('_');
+    cg_nest_i64(index);
+    let name = cg_nest_to_str(mark);
+    cg_nest_str(name);
+    cg_nest_s(";\n#ifdef K_JIT_LOCAL\n#define ");
+    cg_nest_str(name);
+    cg_nest_s(" K_JIT_LOCAL(");
+    cg_nest_str(name);
+    cg_nest_s(")\n#endif\n");
+}
+
 fn cg_from_channels(t: u32, tid: CgStr) -> CgStr {
     let spec = g_tc_specs[t as i64];
     let mark = cg_nest_mark();
-    var i: u32 = 0;
-    while i < spec.rets_len {
-        let rt = g_tc_type_ids[(spec.rets_off + i) as i64];
+    let count = spec.rets_len as i64;
+    var i: i64 = 0;
+    while i < count
+        invariant 0 <= i && i <= count
+        decreases count - i
+    {
+        let rt = g_tc_type_ids[spec.rets_off + i];
         if cg_is_fix(rt) {
             let ct = cg_ct(rt, true);
             cg_nest_s(cg_vis_def());
             cg_nest_s("K_TLS ");
             cg_nest_str(ct);
-            cg_nest_s(if cg_needs_result_location(rt) { " *k_lret_" } else { " k_lret_" });
-            cg_nest_str(tid);
-            cg_nest_c('_');
-            cg_nest_i64(i);
-            cg_nest_s(";\n");
+            cg_nest_s(if cg_needs_result_location(rt) { " *" } else { " " });
+            cg_channel_name("k_lret_", tid, i);
         } else {
             cg_nest_s(cg_vis_def());
-            cg_nest_s("K_TLS k_stack *k_fdst_");
-            cg_nest_str(tid);
-            cg_nest_c('_');
-            cg_nest_i64(i);
-            cg_nest_s(";\n");
+            cg_nest_s("K_TLS k_stack *");
+            cg_channel_name("k_fdst_", tid, i);
             cg_nest_s(cg_vis_def());
-            cg_nest_s("K_TLS uint8_t *k_fval_");
-            cg_nest_str(tid);
-            cg_nest_c('_');
-            cg_nest_i64(i);
-            cg_nest_s(";\n");
+            cg_nest_s("K_TLS uint8_t *");
+            cg_channel_name("k_fval_", tid, i);
             if cg_is_resz(rt) {
                 let lct = if cg_is_frame_obj(rt) { cg_ct(rt, true) } else { cg_str_add("int64_t") };
                 cg_nest_s(cg_vis_def());
                 cg_nest_s("K_TLS ");
                 cg_nest_str(lct);
-                cg_nest_s(" k_lret_");
-                cg_nest_str(tid);
-                cg_nest_c('_');
-                cg_nest_i64(i);
-                cg_nest_s(";\n");
+                cg_nest_c(' ');
+                cg_channel_name("k_lret_", tid, i);
             }
         }
         i += 1;

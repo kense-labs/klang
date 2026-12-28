@@ -17,6 +17,12 @@ License: LGPL 2.1 (`COPYING`), with the relicensing notes in `RELICENSING`.
 
 Local changes:
 
+- `tcc.h`, `tccgen.c`: with `K_JIT_TLS`, only the in-memory backend lowers
+  thread-local C objects to relocated initializer images. Evaluating a TLS
+  identifier calls the host's `k_jit_native_tls` for an aligned per-thread
+  copy. The object-file backend still emits native TLS relocations.
+  `test/jit_tls_test.py` exercises scalar, aggregate and block-local TLS.
+
 - `libtcc.c`: `tcc_set_output_type` honors `nostdlib_paths` for Windows
   system directories and macOS SDK discovery, as it does for configured
   library paths. The embedded JIT supplies its runtime symbols and support

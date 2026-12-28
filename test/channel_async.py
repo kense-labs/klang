@@ -403,7 +403,10 @@ def check_channel_async(exe, cc, base, jit=True):
                     f"wanted {expected!r}\nstdout:\n{r.stdout}\nstderr:\n{r.stderr}"
                 )
 
+        mt_src = root / "channel_mt.k"
+        tc.write_text(mt_src, threaded_channel_program())
         if jit:
+            verify("channel_mt (k run)", [exe, "run", mt_src], THREADED_EXPECTED)
             verify("channel_e2e (k run)", [exe, "run", source], CHANNEL_EXPECTED)
         if cc:
             app = root / ("channel_e2e" + tc.EXE_SUFFIX)
@@ -418,8 +421,6 @@ def check_channel_async(exe, cc, base, jit=True):
                 raise RuntimeError(f"channel_e2e k build --standalone:\n{r.stdout}{r.stderr}")
             verify("channel_e2e (standalone)", [app_st], CHANNEL_EXPECTED)
 
-            mt_src = root / "channel_mt.k"
-            tc.write_text(mt_src, threaded_channel_program())
             mt_app = root / ("channel_mt" + tc.EXE_SUFFIX)
             r = run([exe, "build", "-o", mt_app, mt_src], root)
             if r.returncode != 0:

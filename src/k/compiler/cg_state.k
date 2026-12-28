@@ -394,7 +394,6 @@ var g_cg_usestasks:          bool = false;
 var g_cg_corebuiltins:       bool = false;
 var g_cg_has_raw_export:     bool = false;
 var g_cg_has_cfnptr:         bool = false;
-var g_cg_raw_mainstacks:     i64  = 0;
 var g_cg_raw_stride:         i64  = 0;
 var g_cg_dlbinds:            u32  = 0;
 var g_cg_vtmpn:              i32  = 0;
@@ -759,7 +758,6 @@ fn cg_reset() {
     g_cg_corebuiltins = false;
     g_cg_has_raw_export = false;
     g_cg_has_cfnptr = false;
-    g_cg_raw_mainstacks = 0;
     g_cg_raw_stride = 0;
     g_cg_dlbinds = 0;
     g_cg_vtmpn = 0;

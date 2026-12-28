@@ -1277,6 +1277,12 @@ recursive fn vn_spec_expr_ty(fn_id: u32, sp_id: u32, nid: u32) -> u32 {
             if vid < g_tc_vars.len { return vn_unwrap_ref(g_tc_vars[vid as i64].type_id); }
         }
     }
+    // Contracts can retain untyped operator nodes after specialization.
+    if n.kind == NK_UNARY && n.op == TK_BITNOT ||
+       n.kind == NK_BINARY && (n.op == TK_BITAND || n.op == TK_BITOR || n.op == TK_XOR ||
+                               n.op == TK_SHL || n.op == TK_SHR) {
+        return vn_spec_expr_ty(fn_id, sp_id, n.a);
+    }
     if n.kind == NK_DOT && ast_span_eq_str(n.text, "len") {
         return g_tc_prim_ints[IS_I64 as i64];
     }
@@ -5170,6 +5176,7 @@ recursive fn vn_tr_expr(ctx: VnCtx&, nid: u32) -> u32 {
             s = vn_opt_deref(ctx, s);
             var bnt = vn_node_ty(nid);
             if bnt == NO_ID { bnt = vn_node_ty(n.a); }
+            if bnt == NO_ID { bnt = vn_spec_expr_ty(ctx.fn_id, ctx.sp_id, n.a); }
             let bn_r = vn_bitnot_int(ctx, s, bnt);
             if bn_r != NO_ID { return bn_r; }
         }
@@ -5365,7 +5372,7 @@ recursive fn vn_tr_expr(ctx: VnCtx&, nid: u32) -> u32 {
             vn_add_ovf(ctx, sh_ok);
             if op == TK_SHL {
                 let is_c, cv = vn_const_int(ctx, r);
-                if is_c && !cv.neg && cv.hi == 0 && cv.lo < (bw as u64) && cv.lo <= 62 {
+                if is_c && !cv.neg && cv.hi == 0 && cv.lo < (bw as u64) && cv.lo <= 63 {
                     let pow2 = i128_from_u64((1 as u64) << cv.lo);
                     let res = vn_mk_bin(ctx, VN_MUL, l, vn_mk_int(ctx, pow2));
                     vn_add_range_ovf(ctx, dt, res);
@@ -5959,7 +5966,7 @@ fn vn_apply_assign_op(ctx: VnCtx&, op: u8, ty: u32, cur_v: u32, rv: u32) -> bool
         vn_add_ovf(ctx, sh_ok);
         if op == TK_SHLEQ {
             let is_c, cv = vn_const_int(ctx, rv);
-            if is_c && !cv.neg && cv.hi == 0 && cv.lo < (bw as u64) && cv.lo <= 62 {
+            if is_c && !cv.neg && cv.hi == 0 && cv.lo < (bw as u64) && cv.lo <= 63 {
                 let pow2 = i128_from_u64((1 as u64) << cv.lo);
                 let res = vn_mk_bin(ctx, VN_MUL, cur_v, vn_mk_int(ctx, pow2));
                 vn_add_range_ovf(ctx, ty, res);
@@ -8830,7 +8837,8 @@ fn vn_intern_arith_op(ctx: VnCtx&, kind: u8, a_nid: u32, b_nid: u32) -> u32 {
     let i64_lo = i128_from_i64(-9223372036854775807 - 1);
     let i64_hi = i128_from_i64(9223372036854775807);
     let is_cb, cb = vn_const_int(ctx, b_nid);
-    if kind == VN_SHR && is_cb && !cb.neg && cb.hi == 0 && cb.lo <= 62 {
+    let word_hi = i128_from_u64(U64_MAX_V);
+    if kind == VN_SHR && is_cb && !cb.neg && cb.hi == 0 && cb.lo <= 63 {
         let pow2 = (1 as u64) << cb.lo;
         let d_nid = vn_mk_int(ctx, i128_from_u64(pow2));
         let m_nid = vn_mk_int(ctx, i128_from_u64(pow2 - 1));
@@ -8845,7 +8853,7 @@ fn vn_intern_arith_op(ctx: VnCtx&, kind: u8, a_nid: u32, b_nid: u32) -> u32 {
             if r_vid == NO_ID { return NO_ID; }
         }
         let q_vid = vn_push_solver_var(ctx, VnVarInfo {
-            lo:       i64_lo, hi: i64_hi,
+            lo:       i64_lo, hi: word_hi,
             slice_pi: r_vid as i32, op_kind: VN_SHR, op_a: a_nid, op_b: d_nid,
         });
         return q_vid;
@@ -8863,7 +8871,7 @@ fn vn_intern_arith_op(ctx: VnCtx&, kind: u8, a_nid: u32, b_nid: u32) -> u32 {
             let d_nid = vn_mk_int(ctx, i128_from_u64(pow2));
             if vn_find_intern_op(ctx, VN_SHR, a_nid, d_nid) == NO_ID {
                 let _ = vn_push_solver_var(ctx, VnVarInfo {
-                    lo:       i64_lo, hi: i64_hi,
+                    lo:       i64_lo, hi: word_hi,
                     slice_pi: r_vid as i32, op_kind: VN_SHR, op_a: a_nid, op_b: d_nid,
                 });
             }
@@ -8901,8 +8909,25 @@ fn vn_intern_arith_op(ctx: VnCtx&, kind: u8, a_nid: u32, b_nid: u32) -> u32 {
     if kind == VN_BITAND || kind == VN_BITOR || kind == VN_XOR || kind == VN_SHL || kind == VN_SHR {
         let ex = vn_find_intern_op(ctx, kind, a_nid, b_nid);
         if ex != NO_ID { return ex; }
+        // Left shift safety must see the untruncated product, up to (2^64-1)*2^63.
+        let max_shift = I128 { hi: I128_HI_MAX, lo: 0x8000000000000000 };
+        // For k in range, (x & (C >> k)) * 2^k <= C for every nonnegative C.
+        // Match the same shift term, never two independent counts.
+        if kind == VN_SHL && ctx.nodes[a_nid as i64].kind == VN_BITAND {
+            let mask = ctx.nodes[ctx.nodes[a_nid as i64].b as i64];
+            if mask.kind == VN_SHR && mask.b == b_nid {
+                let known, bound = vn_const_int(ctx, mask.a);
+                if known && !bound.neg && bound.hi == 0 {
+                    return vn_push_solver_var(ctx, VnVarInfo {
+                        lo: i128_zero(), hi: bound,
+                        slice_pi: -1, op_kind: kind, op_a: a_nid, op_b: b_nid,
+                    });
+                }
+            }
+        }
         return vn_push_solver_var(ctx, VnVarInfo {
-            lo:       i64_lo, hi: i64_hi,
+            lo: if kind == VN_SHL { i128_neg(max_shift) } else { i64_lo },
+            hi: if kind == VN_SHL { max_shift } else { word_hi },
             slice_pi: -1, op_kind: kind, op_a: a_nid, op_b: b_nid,
         });
     }
@@ -9778,13 +9803,22 @@ recursive fn vn_eval_int(ctx: VnCtx&, nid: u32) -> bool, I128 {
         let ok1, v1 = vn_eval_int(ctx, n.a);
         let ok2, v2 = vn_eval_int(ctx, n.b);
         if !ok1 || !ok2 { return false, i128_zero(); }
+        if n.kind == VN_SHL {
+            if v2.neg || v2.hi != 0 || v2.lo >= 64 { return false, i128_zero(); }
+            return i128_mul(v1, i128_from_u64((1 as u64) << v2.lo));
+        }
+        if !v1.neg && !v2.neg && v1.hi == 0 && v2.hi == 0 {
+            if n.kind == VN_SHR {
+                if v2.lo >= 64 { return false, i128_zero(); }
+                return true, i128_from_u64(v1.lo >> v2.lo);
+            }
+            if n.kind == VN_BITAND { return true, i128_from_u64(v1.lo & v2.lo); }
+            if n.kind == VN_BITOR { return true, i128_from_u64(v1.lo | v2.lo); }
+            return true, i128_from_u64(v1.lo ^ v2.lo);
+        }
         let ok_i1, a64 = i128_to_i64_exact(v1);
         let ok_i2, b64 = i128_to_i64_exact(v2);
         if !ok_i1 || !ok_i2 { return false, i128_zero(); }
-        if n.kind == VN_SHL {
-            if b64 < 0 || b64 >= 64 { return false, i128_zero(); }
-            return true, i128_from_i64(a64 << (b64 as u64));
-        }
         if n.kind == VN_SHR {
             if b64 < 0 || b64 >= 64 { return false, i128_zero(); }
             return true, i128_from_i64(a64 >> (b64 as u64));

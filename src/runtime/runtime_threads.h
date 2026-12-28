@@ -362,6 +362,9 @@ static void *k_thread_main(void *p)
     if (t->provide_ctx && g_k_provide_detach) g_k_provide_detach(t->provide_ctx);
     free(t->args);
     k_release_regions();
+#ifdef K_HOSTED_JIT
+    k_jit_tls_clear();
+#endif
 
     /* Publish completion only after all K storage has been released.
        No waiter retains a pointer to this record. The detached native thread

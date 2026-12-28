@@ -1,4 +1,4 @@
-// no-jit — uses thread_spawn for live loopback TCP PostgreSQL v3 mock server
+// Uses thread_spawn for live loopback TCP PostgreSQL v3 mock server
 // Wave 22 E2E test: GA-1 live TCP PostgreSQL client (`net.pg` with trust auth,
 // RFC 7677 SCRAM-SHA-256 auth, Simple Query, Extended Query Parse/Bind/Execute/Sync,
 // Close, SQLSTATE error handling), GA-4 zero-leak `security.secret` + key rotation,

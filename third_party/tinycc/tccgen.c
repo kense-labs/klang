@@ -1179,6 +1179,7 @@ static void merge_symattr(struct SymAttr *sa, struct SymAttr *sa1)
     sa->packed |= sa1->packed;
     sa->weak |= sa1->weak;
     sa->nodebug |= sa1->nodebug;
+    sa->jit_tls |= sa1->jit_tls;
     if (sa1->visibility != STV_DEFAULT) {
 	int vis = sa->visibility;
 	if (vis == STV_DEFAULT
@@ -4121,6 +4122,14 @@ redo:
             ad->a.dllimport = 1;
             break;
         default:
+#ifdef K_JIT_TLS
+            /* The PE predefines expand __declspec(thread) to this attribute. */
+            if (tcc_state->output_type == TCC_OUTPUT_MEMORY &&
+                !strcmp(get_tok_str(t, NULL), "thread")) {
+                ad->a.jit_tls = 1;
+                break;
+            }
+#endif
             tcc_warning_c(warn_unsupported)("'%s' attribute ignored", get_tok_str(t, NULL));
             /* skip parameters */
 skip_param:
@@ -6152,6 +6161,32 @@ special_math_val:
         if ((r & VT_VALMASK) < VT_CONST)
             r = (r & ~VT_VALMASK) | VT_LOCAL;
 
+#ifdef K_JIT_TLS
+        if (s->a.jit_tls && (r & VT_SYM)) {
+            /* Resolve the whole object before applying indexing, field
+               selection, & or a load/store. Unevaluated operands only
+               need its original type and lvalue category. */
+            if (NOEVAL_WANTED) {
+                vset(&s->type, VT_LOCAL | (r & VT_LVAL), 0);
+            } else {
+                CType address = { VT_SIZE_T, NULL };
+                int align, size = type_size(&s->type, &align);
+                if (CONST_WANTED || (nocode_wanted & DATA_ONLY_WANTED))
+                    tcc_error("thread-local address is not a static initializer");
+                if (size <= 0 || !s->c || elfsym(s)->st_shndx == SHN_UNDEF)
+                    tcc_error("JIT TLS requires a complete definition before use; use an accessor for external TLS");
+                if (s->a.aligned && (1 << (s->a.aligned - 1)) > align)
+                    align = 1 << (s->a.aligned - 1);
+                vpush_helper_func(tok_alloc_const("k_jit_native_tls"));
+                vpushsym(&address, s);
+                vpushs(size);
+                vpushs(align);
+                gfunc_call(3);
+                vset(&s->type, REG_IRET | (r & VT_LVAL), 0);
+            }
+            break;
+        }
+#endif
         vset(&s->type, r, s->c);
         /* Point to s as backpointer (even without r&VT_SYM).
 	   Will be used by at least the x86 inline asm parser for
@@ -8996,6 +9031,19 @@ static int decl(int l)
                         r |= VT_LVAL;
                     }
 
+#ifdef K_JIT_TLS
+                    /* In memory, use ordinary relocated storage only as the
+                       initial image. Never give the backend a TLS relocation. */
+                    if (tcc_state->output_type == TCC_OUTPUT_MEMORY &&
+                        ((type.t & VT_TLS) || ad.a.jit_tls)) {
+                        if ((type.t & VT_BTYPE) == VT_FUNC || ad.a.dllimport ||
+                            ad.alias_target || ad.section ||
+                            (l != VT_CONST && !(type.t & (VT_STATIC | VT_EXTERN))))
+                            tcc_error("unsupported JIT thread-local declaration");
+                        type.t &= ~VT_TLS;
+                        ad.a.jit_tls = 1;
+                    }
+#endif
                     if (tok == '=')
                         has_init = 1;
 

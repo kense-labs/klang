@@ -39,18 +39,22 @@ fn sh_rfind_byte(s: const u8[:], ch: u8) -> i64 {
 fn sh_find_sub(s: const u8[:], from: i64, needle: const u8[:]) -> i64
     ensures in_range: result >= -1 && result <= s.len
 {
-    let start: i64 = if from < 0 { 0 } else { from };
+    let raw_start: i64 = if from < 0 { 0 } else { from };
     let nlen = needle.len;
     if nlen == 0 {
-        if start <= s.len { return start; }
+        if raw_start <= s.len { return raw_start; }
         return -1;
     }
     if nlen > s.len { return -1; }
+    let start: i64 = if raw_start > s.len { s.len } else { raw_start };
     let limit = s.len - nlen;
     let b0 = needle[0];
     var i: i64 = start;
     if nlen == 1 {
-        while i <= limit {
+        while i <= limit
+            invariant 0 <= i && i <= s.len
+            decreases s.len - i
+        {
             if s[i] == b0 { return i; }
             i += 1;
         }
@@ -58,8 +62,20 @@ fn sh_find_sub(s: const u8[:], from: i64, needle: const u8[:]) -> i64
     }
     let last = nlen - 1;
     let b1 = needle[last];
-    while i <= limit {
-        if s[i] == b0 && s[i + last] == b1 && s[i..(i + nlen)] == needle {
+    while i <= limit
+        invariant 0 <= i && i <= s.len
+        decreases s.len - i
+    {
+        var matched = true;
+        var j: i64 = 0;
+        while j < nlen
+            invariant 0 <= j && j <= nlen
+            decreases nlen - j
+        {
+            if s[i + j] != needle[j] { matched = false; break; }
+            j += 1;
+        }
+        if s[i] == b0 && s[i + last] == b1 && matched {
             return i;
         }
         i += 1;

@@ -25,10 +25,48 @@ LIBRARY_C = '''
 #include "klang.h"
 #include "runtime_tasks.h"
 #ifdef _WIN32
+#include <windows.h>
 #define DLT __declspec(dllexport)
 #else
+#include <pthread.h>
 #define DLT
 #endif
+
+/* The library, not K, creates and joins this OS thread. Call twice on
+   the same thread, then start another thread with fresh native TLS. */
+#ifdef _MSC_VER
+static __declspec(thread) int64_t dlt_tls;
+#else
+static _Thread_local int64_t dlt_tls;
+#endif
+DLT int64_t dlt_tls_next(void) { return ++dlt_tls; }
+typedef struct { int64_t (*enter)(int64_t); int64_t result; } DltJob;
+#ifdef _WIN32
+static DWORD WINAPI dlt_thread(LPVOID ptr)
+#else
+static void *dlt_thread(void *ptr)
+#endif
+{
+    DltJob *job = (DltJob *)ptr;
+    int64_t first = job->enter(10);
+    int64_t second = job->enter(20);
+    job->result = first * 100 + second;
+    return 0;
+}
+DLT int64_t dlt_call_thread(uint64_t address) {
+    DltJob job = { (int64_t (*)(int64_t))(uintptr_t)address, 0 };
+#ifdef _WIN32
+    HANDLE thread = CreateThread(NULL, 0, dlt_thread, &job, 0, NULL);
+    if (!thread) return -1;
+    if (WaitForSingleObject(thread, INFINITE) != WAIT_OBJECT_0) abort();
+    CloseHandle(thread);
+#else
+    pthread_t thread;
+    if (pthread_create(&thread, NULL, dlt_thread, &job)) return -1;
+    if (pthread_join(thread, NULL)) abort();
+#endif
+    return job.result;
+}
 
 typedef struct { int32_t x, y; } Point;
 typedef struct { int32_t *data; int64_t len; } sl_i32;
@@ -654,6 +692,26 @@ def check_extern_dylib(exe, cc, base, *, jit, runtime, extra=()):
     relative = base / "relative.k"
     tc.write_text(relative, BLOCK % "lib/dltest" + MAIN)
     expect_output(relative)
+    foreign_tls = base / "foreign_tls.k"
+    tc.write_text(foreign_tls, '''
+extern "lib/dltest" {
+    fn dlt_tls_next() -> i64;
+    fn dlt_call_thread(address: u64) -> i64;
+}
+export raw "k_test_tls_entry" fn tls_entry(value: i64) -> i64 {
+    var data: i64[>..] = [value];
+    data.push(dlt_tls_next());
+    return data[0] + data[1];
+}
+fn main() {
+    print(dlt_tls_next());
+    let callback = c_fn_ptr(tls_entry);
+    print(dlt_call_thread(callback));
+    print(dlt_call_thread(callback));
+    print(dlt_tls_next());
+}
+''')
+    expect_output(foreign_tls, lines=["1", "1122", "1122", "2"])
     scoped = base / "scoped-counter.k"
     tc.write_text(scoped, SCOPED)
     scoped_expected = ["19 1 0", "true 1 1", "23 2 2", "37 3 3", "false 3 3"]

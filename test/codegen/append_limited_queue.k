@@ -1,7 +1,6 @@
 // A queue read's runtime-capacity limited result appended to a grow-only
 // and a grow-shrink array (§3.3, §11.2): only its elements join the run, as
-// for the calls in append_limited_call.k. A program of its own, since
-// TinyCC runs none that uses the queues.
+// for the calls in append_limited_call.k.
 fn run(first: u8, n: i64, cap: i64) -> u8[..] {
     var l: u8[..] = [..cap];
     for i in n { l.push(first + i as u8); }

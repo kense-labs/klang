@@ -43,20 +43,26 @@ def run_case(k_bin: Path, root: Path, name: str, end_stmt: str, expect_rc: int, 
     )
     assert b.returncode == 0, f"build failed for {name}:\n{b.stdout}\n{b.stderr}"
 
+    check_exit([str(exe)], name, expect_rc, expect_out, 5.0)
+    check_exit([str(k_bin), "--jit", "--stdlib", str(STDLIB), str(src)],
+               name + "_jit", expect_rc, expect_out, 30.0)
+
+
+def check_exit(cmd: list[str], name: str, expect_rc: int, expect_out: str, timeout: float) -> None:
     # Keep stdin open (unclosed pipe) so stdin_blocker stays blocked in fgetc/fgets.
     t0 = time.monotonic()
     p = subprocess.Popen(
-        [str(exe)],
+        cmd,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     )
     try:
-        rc = p.wait(timeout=5.0)
+        rc = p.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
         p.kill()
         p.wait()
-        raise AssertionError(f"{name}: DEADLOCKED (>5s) in k_end() while worker blocked on stdin!")
+        raise AssertionError(f"{name}: DEADLOCKED (>{timeout}s) in k_end() while worker blocked on stdin!")
     finally:
         if p.stdin:
             p.stdin.close()

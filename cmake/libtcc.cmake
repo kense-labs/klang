@@ -76,7 +76,7 @@ target_include_directories(libtcc SYSTEM PRIVATE "${TCC_SRC}")
 # host compiler's standard headers.
 configure_file("${TCC_SRC}/libtcc.h" "${TCC_BUILD}/api/libtcc.h" COPYONLY)
 target_include_directories(libtcc SYSTEM PUBLIC "${TCC_BUILD}/api")
-target_compile_definitions(libtcc PRIVATE ${tcc_defines} ONE_SOURCE=1)
+target_compile_definitions(libtcc PRIVATE ${tcc_defines} ONE_SOURCE=1 K_JIT_TLS=1)
 # Without the rename the archive would be liblibtcc; PIC because the compiled
 # program is relocated into memory the compiler owns.
 set_target_properties(libtcc PROPERTIES

@@ -1834,36 +1834,6 @@ fn bce_brk_load_pool(s: BceFlowSnap) {
     bce_bf_invalidate();
 }
 
-fn bce_brk_record() {
-    if g_bf_brk_stack.len == 0 { return; }
-    let top_i = g_bf_brk_stack.len - 1;
-    if !g_bf_brk_stack[top_i].is_loop { return; }
-    let dbase = g_bf_brk_stack[top_i].defer_base;
-    let has_defers = g_bf_defers.len > dbase;
-    let pre_d = if has_defers { bce_flow_push() } else { BceFlowSnap {} };
-    if has_defers {
-        var di = g_bf_defers.len - 1;
-        while di >= dbase {
-            bce_strip_kills(g_ast_nodes[g_bf_defers[di] as i64].a);
-            di -= 1;
-        }
-    }
-    if !g_bf_brk_stack[top_i].has_brk {
-        bce_brk_save_top();
-        if has_defers { bce_flow_restore_pop(pre_d); }
-        return;
-    }
-    let cur = bce_flow_push();
-    bce_brk_load_pool(g_bf_brk_stack[top_i].snap);
-    let acc = bce_flow_push();
-    bce_flow_load(cur);
-    bce_meet_with_cur(acc, false, BcePhi {});
-    bce_brk_save_top();
-    bce_flow_pop(acc);
-    bce_flow_restore_pop(cur);
-    if has_defers { bce_flow_restore_pop(pre_d); }
-}
-
 fn bce_brk_leave_nonloop() {
     if g_bf_brk_stack.len > 0 { g_bf_brk_stack.pop(); }
 }

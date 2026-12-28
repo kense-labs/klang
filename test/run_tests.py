@@ -19,8 +19,8 @@ that stable roundtripping preserved the original program's behavior.
 A compiler built with the TinyCC backend runs the same programs a second way,
 in JIT mode: no C file and no external compiler, the generated C built and run
 inside the compiler process. Those runs are compared with the same blessed
-outputs. A first-line `no-jit` marker leaves a test out of them, and a program
-the backend refuses outright is counted as a skip, not a failure.
+outputs. A first-line `no-jit` marker leaves a test out of them. Backend
+refusals fail the test.
 
 The language reference's examples (docs/reference.md) are checked by
 scripts/check_doc_examples.py, a process of its own like the samples' runner:
@@ -903,12 +903,6 @@ class Runner:
             runs, bad = {}, False
             for ol in jitlevels:
                 code, out, err = gen[ol]
-                # A refusal is the backend saying the program needs something
-                # it does not have yet, which is a gap to report, not a failure
-                # of this test.
-                if code != 0 and tc.JIT_UNSUPPORTED in err:
-                    res.jitskips.append(f.name)
-                    return
                 if any(tc.native_unavailable(m, err) for m in modules) or \
                         (code != 0 and (tc.NO_TOOLCHAIN in err or tc.NO_CMAKE in err)):
                     res.nativeskips.append(f.name)
@@ -3156,10 +3150,9 @@ def main():
                 r.show(lambda f=f, kind=kind: getattr(fixtures[f].result(), kind))
 
         def jit_skips():
-            skipped = [name for f in tests for name in fixtures[f].result().jitskips]
+            skipped = sorted(f.name for f in tests if fixtures[f].result().jitskips)
             if skipped:
-                r.say(f"skip {len(skipped)} JIT test(s) the backend cannot run yet: "
-                      + ", ".join(sorted(set(skipped))))
+                r.say(f"skip {len(skipped)} JIT test(s) (no-jit marker): " + ", ".join(skipped))
         r.show_later(jit_skips)
 
     parse_errors = sorted((HERE / "errors").glob("*.k"))

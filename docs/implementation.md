@@ -6622,9 +6622,11 @@ block; then `k_rt_stop`, which refuses while a worker still runs, drops
 the records of the workers that aborted, releases main's regions and
 registry as a worker's end does (`k_release_regions`) and puts back the
 fault handling the runtime found (`k_fault_uninstall`); then the queues
-(`k_qfree`). The JIT host does the same after each run (`k_rt_release`),
-without the worker check: a program it runs may return from `main` with
-workers running, which the process ends. Where programs share a runtime
+(`k_qfree`). The JIT host calls `k_rt_stop` and releases its TLS when the
+workers have finished and callback pointers cannot escape. A live worker or
+attached foreign thread requires immediate process termination. Otherwise,
+if raw exports or C exit handlers can still run, the host keeps the code
+and main TLS alive through CRT finalization. Where programs share a runtime
 object, `k_rt_start` refuses to start one while another's regions are
 live, rather than forget them.
 
@@ -7468,8 +7470,6 @@ refuses outright:
 * `from_bytes` rejects element types with relative references into fields of
   elements, and fixed or limited destination arrays
   (`docs/design/serialization.md` §7).
-* The JIT backend refuses programs that use workers or queues
-  (`docs/design/jit_backend.md`).
 
 ---
 

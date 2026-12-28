@@ -182,6 +182,9 @@ typedef struct k_task_drive {
     const struct k_task_drive *parent;
 } k_task_drive;
 K_PROG_TLS const k_task_drive *k_task_current_drive;
+#ifdef K_JIT_LOCAL
+#define k_task_current_drive K_JIT_LOCAL(k_task_current_drive)
+#endif
 
 static inline bool k_task_in_drive(const k_task *task) {
     for (const k_task_drive *drive = k_task_current_drive; drive; drive = drive->parent)
@@ -292,6 +295,9 @@ typedef struct k_task_loan {
 } k_task_loan;
 
 K_PROG_TLS k_task_loan *k_task_loans;
+#ifdef K_JIT_LOCAL
+#define k_task_loans K_JIT_LOCAL(k_task_loans)
+#endif
 
 static inline void k_task_loan_open(k_task_loan *loan, const k_stack *owner,
                                    const void *start, size_t bytes, const k_task *task, bool resize) {

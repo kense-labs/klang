@@ -405,6 +405,44 @@ fn vsmt_int_bit_width(tid: u32) -> i64 {
     return 64;
 }
 
+fn vsmt_is_unsigned_bv_type(tid: u32) -> bool {
+    if tid == NO_ID || tid >= g_ast_types.len { return false; }
+    let t = g_ast_types[tid as i64];
+    if t.kind != TY_INT { return false; }
+    return t.storage == IS_U8 || t.storage == IS_U16 || t.storage == IS_U32 || t.storage == IS_U64;
+}
+
+fn vsmt_emit_unsigned_bv_bin(ctx: VsmtCtx&, op: const u8[:], width: i64,
+                             lo: i64, ll: i64, ro: i64, rl: i64) -> i64 {
+    // A wrapped bvshl alone cannot establish that no high bits were discarded.
+    if op == "bvshl" && !ctx.in_spec {
+        let guard_off = ctx.tmp_buf.len;
+        ctx.tmp_buf.append("(<= ");
+        vsmt_append_slice(ctx.tmp_buf, lo, ll);
+        ctx.tmp_buf.append(" (ubv_to_int (bvlshr (bvnot (_ bv0 ");
+        sh_append_i64(ctx.tmp_buf, width);
+        ctx.tmp_buf.append(")) ((_ int_to_bv ");
+        sh_append_i64(ctx.tmp_buf, width);
+        ctx.tmp_buf.append(") ");
+        vsmt_append_slice(ctx.tmp_buf, ro, rl);
+        ctx.tmp_buf.append("))))");
+        vsmt_add_cond_ovf(ctx, guard_off, ctx.tmp_buf.len - guard_off);
+    }
+    let off = ctx.tmp_buf.len;
+    ctx.tmp_buf.append("(ubv_to_int (");
+    ctx.tmp_buf.append(op);
+    ctx.tmp_buf.append(" ((_ int_to_bv ");
+    sh_append_i64(ctx.tmp_buf, width);
+    ctx.tmp_buf.append(") ");
+    vsmt_append_slice(ctx.tmp_buf, lo, ll);
+    ctx.tmp_buf.append(") ((_ int_to_bv ");
+    sh_append_i64(ctx.tmp_buf, width);
+    ctx.tmp_buf.append(") ");
+    vsmt_append_slice(ctx.tmp_buf, ro, rl);
+    ctx.tmp_buf.append(")))");
+    return off;
+}
+
 fn vsmt_ast_const_i64(nid: u32) -> bool, i64 {
     if nid == NO_ID || nid >= g_ast_nodes.len { return false, 0; }
     let n = g_ast_nodes[nid as i64];
@@ -2878,13 +2916,25 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
         }
         if n.op == TK_BITNOT {
             let so, sl = vsmt_opt_deref(ctx, so0, sl0);
-            let ut = vn_unwrap_ref(vsmt_node_ty(nid));
+            var ut0 = vsmt_node_ty(nid);
+            if ut0 == NO_ID { ut0 = vsmt_node_ty(n.a); }
+            if ut0 == NO_ID { ut0 = vn_spec_expr_ty(ctx.fn_id, ctx.sp_id, n.a); }
+            let ut = vn_unwrap_ref(ut0);
             if ut != NO_ID && ut < g_ast_types.len && g_ast_types[ut as i64].kind == TY_INT {
                 let st = g_ast_types[ut as i64].storage;
                 let off = ctx.tmp_buf.len;
                 if vsmt_is_signed_storage(st) {
                     ctx.tmp_buf.append("(- (- 1) ");
                 } else {
+                    if vsmt_is_unsigned_bv_type(ut) {
+                        let width = vsmt_int_bit_width(ut);
+                        ctx.tmp_buf.append("(ubv_to_int (bvnot ((_ int_to_bv ");
+                        sh_append_i64(ctx.tmp_buf, width);
+                        ctx.tmp_buf.append(") ");
+                        vsmt_append_slice(ctx.tmp_buf, so, sl);
+                        ctx.tmp_buf.append(")))");
+                        return true, off, ctx.tmp_buf.len - off;
+                    }
                     ctx.tmp_buf.append("(- ");
                     ctx.tmp_buf.append(vsmt_int_hi_str(st));
                     ctx.tmp_buf.push(' ');
@@ -3134,7 +3184,10 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
             return true, off, ctx.tmp_buf.len - off;
         }
         if op == TK_SHL || op == TK_SHR {
-            let dt = vsmt_node_ty(nid);
+            var dt0 = vsmt_node_ty(nid);
+            if dt0 == NO_ID { dt0 = vsmt_node_ty(n.a); }
+            if dt0 == NO_ID { dt0 = vn_spec_expr_ty(ctx.fn_id, ctx.sp_id, n.a); }
+            let dt = vn_unwrap_ref(dt0);
             let bw = vsmt_int_bit_width(dt);
             let sh_o = ctx.tmp_buf.len;
             ctx.tmp_buf.append("(and (<= 0 ");
@@ -3145,6 +3198,11 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
             sh_append_i64(ctx.tmp_buf, bw);
             ctx.tmp_buf.append("))");
             vsmt_add_cond_ovf(ctx, sh_o, ctx.tmp_buf.len - sh_o);
+            if vsmt_is_unsigned_bv_type(dt) {
+                let off = vsmt_emit_unsigned_bv_bin(ctx, if op == TK_SHL { "bvshl" } else { "bvlshr" },
+                                                    bw, lo, ll, ro, rl);
+                return true, off, ctx.tmp_buf.len - off;
+            }
             let is_c, cv = vsmt_ast_const_i64(n.b);
             if is_c && cv >= 0 && cv < bw && cv <= 62 {
                 let pow2 = (1 as u64) << (cv as u64);
@@ -3213,6 +3271,15 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
                 let off = ctx.tmp_buf.len; ctx.tmp_buf.push('0');
                 return true, off, 1;
             }
+            var bt0 = vsmt_node_ty(nid);
+            if bt0 == NO_ID { bt0 = vsmt_node_ty(n.a); }
+            if bt0 == NO_ID { bt0 = vn_spec_expr_ty(ctx.fn_id, ctx.sp_id, n.a); }
+            let bt = vn_unwrap_ref(bt0);
+            if vsmt_is_unsigned_bv_type(bt) {
+                let width = vsmt_int_bit_width(bt);
+                let off = vsmt_emit_unsigned_bv_bin(ctx, "bvand", width, lo, ll, ro, rl);
+                return true, off, ctx.tmp_buf.len - off;
+            }
             if is_c && cv > 0 {
                 let p = (cv as u64) + 1;
                 if p <= ((1 as u64) << 62) && (p & (p - 1)) == 0 {
@@ -3273,6 +3340,16 @@ recursive fn vsmt_expr(ctx: VsmtCtx&, nid: u32) -> bool, i64, i64 {
             if op == TK_XOR && ll == rl && sh_bytes_eq(ctx.tmp_buf[lo..(lo + ll)], ctx.tmp_buf[ro..(ro + rl)]) {
                 let off = ctx.tmp_buf.len; ctx.tmp_buf.push('0');
                 return true, off, 1;
+            }
+            var bt0 = vsmt_node_ty(nid);
+            if bt0 == NO_ID { bt0 = vsmt_node_ty(n.a); }
+            if bt0 == NO_ID { bt0 = vn_spec_expr_ty(ctx.fn_id, ctx.sp_id, n.a); }
+            let bt = vn_unwrap_ref(bt0);
+            if vsmt_is_unsigned_bv_type(bt) {
+                let width = vsmt_int_bit_width(bt);
+                let off = vsmt_emit_unsigned_bv_bin(ctx, if op == TK_BITOR { "bvor" } else { "bvxor" },
+                                                    width, lo, ll, ro, rl);
+                return true, off, ctx.tmp_buf.len - off;
             }
             let ok_f, fo, fl = vsmt_mk_fresh_ty(ctx, vsmt_node_ty(nid));
             if !ok_f { return false, 0, 0; }
@@ -4806,6 +4883,11 @@ fn vsmt_apply_assign_op(ctx: VsmtCtx&, op: u8, ty: u32, cur_o: i64, cur_l: i64, 
         let doff, dlen = vsmt_mk_trunc_divmod(ctx, op == TK_DIVEQ, cur_o, cur_l, ro, rl);
         return true, doff, dlen;
     }
+    if (op == TK_ANDEQ || op == TK_OREQ || op == TK_XOREQ) && vsmt_is_unsigned_bv_type(uty) {
+        let name = if op == TK_ANDEQ { "bvand" } else if op == TK_OREQ { "bvor" } else { "bvxor" };
+        let off = vsmt_emit_unsigned_bv_bin(ctx, name, vsmt_int_bit_width(uty), cur_o, cur_l, ro, rl);
+        return true, off, ctx.tmp_buf.len - off;
+    }
     if op == TK_ANDEQ {
         let is_c, cv = vsmt_ast_const_i64(rhs_nid);
         if is_c && cv == 0 {
@@ -4894,6 +4976,11 @@ fn vsmt_apply_assign_op(ctx: VsmtCtx&, op: u8, ty: u32, cur_o: i64, cur_l: i64, 
         sh_append_i64(ctx.tmp_buf, bw);
         ctx.tmp_buf.append("))");
         vsmt_add_cond_ovf(ctx, so, ctx.tmp_buf.len - so);
+        if vsmt_is_unsigned_bv_type(uty) {
+            let off = vsmt_emit_unsigned_bv_bin(ctx, if op == TK_SHLEQ { "bvshl" } else { "bvlshr" },
+                                                bw, cur_o, cur_l, ro, rl);
+            return true, off, ctx.tmp_buf.len - off;
+        }
         let is_c, cv = vsmt_ast_const_i64(rhs_nid);
         if is_c && cv >= 0 && cv < bw && cv <= 62 {
             let pow2 = (1 as u64) << (cv as u64);
@@ -8374,7 +8461,11 @@ fn vsmt_verify_ensure_clause(fn_id: u32, sp_id: u32, c: AstContract,
         smt.append("(assert (= k_result ");
         smt.append(ctx.tmp_buf[bo..(bo + bl)]);
         smt.append("))\n");
-        kpost_call.append("(k_post k_result)");
+        // Instantiate the same predicate as the mutant without translating
+        // it twice (which would allocate unrelated fresh terms and facts).
+        kpost_call.append("(k_post ");
+        kpost_call.append(ctx.tmp_buf[bo..(bo + bl)]);
+        kpost_call.push(')');
     } else {
         kpost_call.append("k_post");
     }
@@ -10206,13 +10297,13 @@ fn vsmt_verify_scope(out: u8[>..]&, only_prefix: const u8[:], solver_req: const 
                             if g_vsmt_active_emit_smt2.len > 0 && file_exists(g_vsmt_active_emit_smt2[..]) {
                                 cnt_smt2_emitted += 1;
                             }
+                            if b_st != z_st { cnt_cross_disagree += 1; }
                             if b_st == VSMT_SMT_VERIFIED && z_st == VSMT_SMT_VERIFIED {
                                 sp_st = VSMT_SMT_VERIFIED;
                                 sp_det.append("cross-checked (builtin+z3 agree): ");
                                 sp_det.append(b_det[..]);
                             } else if (b_st == VSMT_SMT_VERIFIED && z_st == VSMT_COUNTEREXAMPLE) ||
                                       (z_st == VSMT_SMT_VERIFIED && b_st == VSMT_COUNTEREXAMPLE) {
-                                cnt_cross_disagree += 1;
                                 sp_st = VSMT_COUNTEREXAMPLE;
                                 sp_det.append("CROSS-CHECK SOUNDNESS DISAGREEMENT: builtin=");
                                 sp_det.append(vsmt_tier_str(b_st));
@@ -10240,7 +10331,6 @@ fn vsmt_verify_scope(out: u8[>..]&, only_prefix: const u8[:], solver_req: const 
                                 sp_st = VSMT_WEAK_SPEC;
                                 sp_det.append(if z_st == VSMT_WEAK_SPEC { z_det[..] } else { b_det[..] });
                             } else {
-                                if b_st != z_st { cnt_cross_disagree += 1; }
                                 sp_st = VSMT_UNKNOWN;
                                 sp_det.append("cross-check mismatch (builtin=");
                                 sp_det.append(vsmt_tier_str(b_st));
@@ -10252,7 +10342,7 @@ fn vsmt_verify_scope(out: u8[>..]&, only_prefix: const u8[:], solver_req: const 
                             var cfile: u8[>..] = [];
                             var can_c = false;
                             if !opts.no_cache {
-                                // Modular definition-addressed `builtin-v6` proof cache:
+                                // Modular definition-addressed `builtin-v7` proof cache:
                                 // isolates proofs from comments, unrelated functions, and non-spec
                                 // callee body edits while remaining fail-closed on any contract,
                                 // revealed spec, const global, struct invariant, or broadcast change.

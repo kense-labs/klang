@@ -498,10 +498,8 @@ expression compiler cannot load code into another process, so expressions
 in a built program would be limited to what can be interpreted: names,
 fields, indexing.
 
-The JIT refuses programs that start threads (TinyCC cannot place
-thread-local storage; [jit_backend.md](jit_backend.md#threads)), so
-JIT-only B cannot debug any program with a worker until that is solved.
-With threads, each worker needs its own frame stack, and "pause" has to
+The JIT supports [worker threads](jit_backend.md#threads). For debugging,
+each worker needs its own frame stack, and "pause" has to
 stop every thread at its next site; a worker blocked in C (a queue, a
 read) reaches no site, and the debugger has to report it as running.
 

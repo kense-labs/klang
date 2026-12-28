@@ -7,7 +7,6 @@
 
 static jmp_buf k_jit_jump;
 static int k_jit_status;
-static volatile int k_jit_active;
 static const char *k_jit_resource_dir;
 static KlangJitBacktraceHook k_jit_bt_hook;
 static void k_jit_on_error(void);
@@ -21,27 +20,69 @@ static void k_jit_on_error(void);
 #include "runtime/runtime.h"
 static K_NORETURN void k_jit_exit(int code);
 #include "runtime/runtime_impl.h"
+static K_TLS int k_jit_active;
+static K_TLS k_jit_state k_jit_local;
+static k_jit_state *k_jit_tls(void) { return &k_jit_local; }
+
+/* Return channels can have arbitrary program-defined types. Keep their
+   storage aligned like calloc and allocate only channels this worker uses. */
+typedef struct k_jit_binding {
+    struct k_jit_binding *next;
+    const void *key;
+    void *data;
+    unsigned char storage[];
+} k_jit_binding;
+static K_TLS k_jit_binding *k_jit_slots;
+
+static void k_jit_tls_clear(void);
+static void *k_jit_storage(const void *key, size_t size, size_t align, int initialized) {
+    /* C can call a TLS accessor before its first raw K callback. Attaching
+       later upgrades this same destructor to also release the K stacks. */
+    if (!k_jit_slots && !k_regions && !k_jit_active)
+        k_raw_register_cleanup(k_jit_tls_clear);
+    for (k_jit_binding *b = k_jit_slots; b; b = b->next)
+        if (b->key == key) return b->data;
+    if (!align || (align & (align - 1)) || align > SIZE_MAX - sizeof(k_jit_binding) ||
+        size > SIZE_MAX - sizeof(k_jit_binding) - align)
+        k_panic("invalid JIT TLS layout");
+    k_jit_binding *b = (k_jit_binding *)malloc(sizeof(*b) + size + align - 1);
+    if (!b) k_panic("out of memory allocating JIT TLS");
+    b->data = (void *)(((uintptr_t)b->storage + align - 1) & ~(uintptr_t)(align - 1));
+    if (initialized) memcpy(b->data, key, size);
+    else memset(b->data, 0, size);
+    b->key = key;
+    b->next = k_jit_slots;
+    k_jit_slots = b;
+    return b->data;
+}
+
+static void *k_jit_slot(const void *key, size_t size) {
+    return k_jit_storage(key, size, 16, 0);
+}
+static void *k_jit_native_tls(const void *image, size_t size, size_t align) {
+    return k_jit_storage(image, size, align, 1);
+}
+
+static void k_jit_tls_clear(void) {
+    while (k_jit_slots) {
+        k_jit_binding *b = k_jit_slots;
+        k_jit_slots = b->next;
+        free(b);
+    }
+    memset(&k_jit_local, 0, sizeof(k_jit_local));
+}
 #include "runtime/runtime_threads.h"
 #include "runtime/runtime_ext.h"
 #include "runtime/runtime_os.h"
 
-#ifdef _WIN32
-static DWORD k_jit_main_tid;
-#else
-static pthread_t k_jit_main_tid;
-#endif
-
 static K_NORETURN void k_jit_exit(int code) {
-    /* Only unwind to setjmp on the JIT entry thread; worker threads must not
-       longjmp onto the main thread's stack frame. */
-#ifdef _WIN32
-    if (k_jit_active && GetCurrentThreadId() == k_jit_main_tid) {
-#else
-    if (k_jit_active && pthread_equal(pthread_self(), k_jit_main_tid)) {
-#endif
+    /* Only the calling thread has a live setjmp target. */
+    if (k_jit_active) {
         k_jit_status = code;
         longjmp(k_jit_jump, 1);
     }
+    fflush(stdout);
+    fflush(stderr);
     #if defined(K_COVERAGE_BUILD) && defined(__clang__)
         __llvm_profile_write_file();
     #endif
@@ -115,9 +156,88 @@ void k_jit_set_backtrace_hook(KlangJitBacktraceHook hook) {
     k_jit_bt_hook = hook;
 }
 
+/* A native library can retain a raw callback, even after the last known
+   worker was joined. No thread registry can prove that it will never enter
+   again. Pin the one-shot CLI program before exposing its callbacks. */
+static int k_jit_callbacks;
+static void k_jit_pin_callbacks(void) {
+    k_mutex_lock(&k_threads_mutex);
+    k_jit_callbacks = 1;
+    k_mutex_unlock(&k_threads_mutex);
+}
+
+/* Count a spawn before the OS can run its entry, including the window
+   before its first K call. Foreign threads may enter without a K handle.
+   Keep their registration until the OS invokes the TLS destructor. */
+static size_t k_jit_pending;
+static void k_jit_enter_foreign(void) {
+    k_mutex_lock(&k_threads_mutex);
+    ++k_jit_pending;
+    k_mutex_unlock(&k_threads_mutex);
+}
+static void k_jit_leave_foreign(void) {
+    k_mutex_lock(&k_threads_mutex);
+    --k_jit_pending;
+    k_mutex_unlock(&k_threads_mutex);
+}
+
+static void k_jit_raw_entry(uint64_t context) {
+    k_ffi_raw_th_ctx *job = (k_ffi_raw_th_ctx *)(uintptr_t)context;
+    k_ffi_raw_th_ctx copy = *job;
+    free(job);
+    copy.fn(copy.arg);
+    k_jit_leave_foreign();
+}
+
+static uint64_t k_jit_spawn_raw(uint64_t fn, uint64_t arg) {
+    if (!fn) return 0;
+    k_ffi_raw_th_ctx *job = (k_ffi_raw_th_ctx *)malloc(sizeof(*job));
+    if (!job) return 0;
+    job->fn = (void (*)(uint64_t))(uintptr_t)fn;
+    job->arg = arg;
+    k_jit_enter_foreign();
+    uint64_t handle = k_ffi_thread_spawn_raw((uint64_t)(uintptr_t)k_jit_raw_entry,
+                                             (uint64_t)(uintptr_t)job);
+    if (!handle) {
+        free(job);
+        k_jit_leave_foreign();
+    }
+    return handle;
+}
+
+/* Never place a TinyCC function address in an OS thread destructor.
+   k_jit_local is the same state used by the generated cleanup thunk. */
+static void k_jit_release_foreign(void) {
+    free(k_jit_local.stks);
+    k_jit_local.stks = NULL;
+    k_jit_local.nstks = 0;
+    k_raw_detach_foreign();
+    k_jit_tls_clear();
+    k_jit_leave_foreign();
+}
+static void k_jit_attach_foreign(int64_t regions, void (*cleanup)(void)) {
+    (void)cleanup;
+    k_jit_enter_foreign();
+    k_raw_attach_foreign(regions, k_jit_release_foreign);
+}
+
+static int k_jit_atexit(void (*callback)(void)) {
+    k_jit_pin_callbacks();
+    return atexit(callback);
+}
+
 #define K_JIT_SYMBOL(f) { #f, (const void *)f },
 static const KlangJitSymbol k_core_jit_symbols[] = {
+    K_JIT_SYMBOL(k_jit_pin_callbacks)
+    K_JIT_SYMBOL(k_jit_tls)
+    K_JIT_SYMBOL(k_jit_slot)
+    K_JIT_SYMBOL(k_jit_native_tls)
+/* Keep the exported symbol names while routing the addresses to the host. */
+#define k_ffi_thread_spawn_raw k_jit_spawn_raw
+#define k_raw_attach_foreign k_jit_attach_foreign
 #include "jit_symbols.inc"
+#undef k_raw_attach_foreign
+#undef k_ffi_thread_spawn_raw
     K_JIT_SYMBOL(memcpy)
     K_JIT_SYMBOL(memmove)
     K_JIT_SYMBOL(memset)
@@ -188,6 +308,7 @@ static const KlangJitSymbol k_core_jit_symbols[] = {
     K_JIT_MATH(remquo)
     K_JIT_MATH(nan)
 #undef K_JIT_MATH
+    { "atexit", (const void *)k_jit_atexit },
     { "exit", (const void *)k_jit_exit },
     { NULL, NULL }
 };
@@ -200,21 +321,29 @@ int k_jit_run(int (*entry)(int, char **), void (*cleanup)(void),
     k_jit_resource_dir = resource_dir;
     k_thread_cap = INT64_MAX;
     k_jit_status = 0;
-#ifdef _WIN32
-    k_jit_main_tid = GetCurrentThreadId();
-#else
-    k_jit_main_tid = pthread_self();
-#endif
     k_jit_active = 1;
     if (!setjmp(k_jit_jump)) k_jit_status = entry(argc, argv);
     k_jit_active = 0;
     fflush(stdout);
     fflush(stderr);
-    /* Main's regions and fault handling, then the program's stack block.
-       Workers the program left running are the process's to end, as a
-       built program's are (spec 11.2). */
-    k_rt_release();
+    /* Never unload executable memory beneath a detached worker. A panic
+       can also unwind while holding the registry lock. Do not wait here. */
+#ifdef _WIN32
+    if (!TryAcquireSRWLockExclusive(&k_threads_mutex)) _Exit(k_jit_status);
+#else
+    if (pthread_mutex_trylock(&k_threads_mutex) != 0) _Exit(k_jit_status);
+#endif
+    int running = k_threads != NULL || k_jit_pending != 0;
+    int retained = k_jit_callbacks;
+    k_mutex_unlock(&k_threads_mutex);
+    if (running) _Exit(k_jit_status);
+    /* Let the CRT run finalizers while their callbacks, argv, main TLS
+       and code mapping are still valid. A live worker instead requires
+       immediate termination (it may own a stdio or library lock). */
+    if (retained) exit(k_jit_status);
+    k_rt_stop();
     cleanup();
+    k_jit_tls_clear();
     k_jit_resource_dir = NULL;
     return k_jit_status;
 }

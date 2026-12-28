@@ -8,7 +8,7 @@
 //                       + struct/enum layouts & invariants + const values.
 //       2. `body_hash`: canonical AST of function body (`dump_node`).
 //   - Powers:
-//       1. `builtin-v6` modular `k verify` proof cache: editing a comment, an unrelated
+//       1. `builtin-v7` modular `k verify` proof cache: editing a comment, an unrelated
 //          function, or a non-spec/non-compute callee's body (with unchanged contract)
 //          preserves caller proof cache hits with fail-closed soundness.
 //       2. `k test --affected`: reverse-reachability closure over changed definitions.
@@ -545,7 +545,7 @@ fn ds_can_reach_fn(start_fid: u32, target_fid: u32) -> bool {
 }
 
 // ============================================================================
-// Modular `builtin-v6` Proof Key Builder (Sound & Contract-Isolated)
+// Modular `builtin-v7` Proof Key Builder (Sound & Contract-Isolated)
 // ============================================================================
 
 fn ds_append_global_const_hash(vid: u32, out: u8[>..]&) {
@@ -584,7 +584,7 @@ fn ds_append_global_const_hash(vid: u32, out: u8[>..]&) {
 // revealed spec body, const global, struct invariant, or broadcast lemma changes.
 fn ds_build_modular_proof_key(fid: u32, sp_id: u32, clause_idx: i64, no_mutant: bool, out: u8[>..]&) {
     out.clear();
-    var payload: u8[>..] = "builtin-v6\0";
+    var payload: u8[>..] = "builtin-v7\0";
     if no_mutant { payload.append("nm\0"); }
     sh_append_i64(payload, clause_idx); payload.push(0);
 

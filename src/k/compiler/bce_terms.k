@@ -1598,7 +1598,7 @@ recursive fn bce_expr_text_into(out: u8[>..]&, nid_in: u32) {
     dump_node(out, nid, 0);
 }
 
-fn bce_span_walk_update(nid: u32, fileidx: i32, hi: u32&) {
+recursive fn bce_span_walk_update(nid: u32, fileidx: i32, hi: u32&) {
     if nid == NO_ID { return; }
     let n = g_ast_nodes[nid as i64];
     if n.fileidx == fileidx && n.line > hi { hi = n.line; }

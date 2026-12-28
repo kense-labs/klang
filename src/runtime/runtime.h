@@ -229,6 +229,7 @@ typedef double k_f64 K_ALIGN1;
 #define K_TLS
 #endif
 
+#ifndef K_EMBEDDED_JIT
 /* The process-wide reservation size can shrink on any worker. Atomic loads
    and a compare/exchange keep concurrent failed reservations well-defined and
    prevent an older, larger observation from replacing a newer, smaller one. */
@@ -267,6 +268,8 @@ static inline int k_region_size_reduce(size_t *value, size_t observed, size_t re
     return 1;
 #endif
 }
+
+#endif
 
 /* The linkage of everything the runtime defines outside this file. */
 #ifdef K_SEPARATE_RUNTIME
@@ -1221,11 +1224,44 @@ K_API void k_qlimit(k_queue *q, int64_t n, const char *file, int line);
    use it (k_exit); k_qinit makes it again. */
 K_API void k_qfree(k_queue *q);
 
+#if defined(K_HOSTED_JIT) || (defined(K_EMBEDDED_JIT) && K_NEED_THREADS)
+/* The host compiler supplies TLS for the in-memory TinyCC translation unit. */
+typedef struct {
+    k_stack *stks;
+    int64_t nstks;
+    void *gl;
+    int entry_state, raw_depth;
+    int32_t rf;
+} k_jit_state;
+#endif
+
 #ifndef K_RUNTIME_OBJECT
+
+/* File-scope accessor for C brought in by --include. Use *name() as
+   a zero-initialized lvalue. The address of the key never escapes as data. */
+#ifdef K_EMBEDDED_JIT
+extern void *k_jit_slot(const void *key, size_t size);
+#define K_C_TLS(type, name) static type *name(void) { \
+    static unsigned char key; return (type *)k_jit_slot(&key, sizeof(type)); }
+#elif defined(_MSC_VER)
+#define K_C_TLS(type, name) static type *name(void) { \
+    static __declspec(thread) type value; return &value; }
+#else
+#define K_C_TLS(type, name) static type *name(void) { \
+    static _Thread_local type value; return &value; }
+#endif
 
 /* The current thread program's stack block: every stack the compiler
    counted for it, reserved as the program starts (k_stack_block).
    k_sp-relative indices resolve through it. */
+#if defined(K_EMBEDDED_JIT) && K_NEED_THREADS
+extern k_jit_state *k_jit_tls(void);
+extern void k_jit_pin_callbacks(void);
+#define K_JIT_LOCAL(name) (*(__typeof__(name) *)k_jit_slot(&(name), sizeof(name)))
+#define k_stks (k_jit_tls()->stks)
+#define k_nstks (k_jit_tls()->nstks)
+#define k_gl (k_jit_tls()->gl)
+#else
 K_PROG_TLS k_stack *k_stks;
 K_PROG_TLS int64_t k_nstks;
 
@@ -1235,6 +1271,7 @@ K_PROG_TLS int64_t k_nstks;
    at spawn like the arguments (11.2). No global is shared between program
    instances; the only C statics a program shares are read-only ones. */
 K_PROG_TLS void *k_gl;
+#endif
 
 #define K_STACK(i) (&k_stks[i])
 

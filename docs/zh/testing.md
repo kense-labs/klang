@@ -233,7 +233,7 @@ sanitizer 作业使用 `-O1 -g -fsanitize=address,undefined -fno-omit-frame-poin
 
 在配有显示器和 GPU 的机器上运行 `packages/gfx/test/window/run_window_test.py`。它使用本仓库中的 `scripts/toolchain.py`，并可通过 `K_REPO` 选择另一个 K 检出目录。它会带窗口运行展示程序 `gfx_showcase.k`，同时覆盖进程内运行与由找到的每种 C 工具链构建的运行，并在该平台的每种 GPU 驱动上执行。它会检查程序对自身回读的报告，并解码程序保存的截图（位于包的 `build/gfx-window/` 下）以检查细节并在多次运行之间对比。
 
-TinyCC 运行在 sanitizer 下会被跳过，因为此时未插桩的程序运行在已插桩的编译器内部，且在编译器退出时仍持有其运行时分配。后端尚不能运行的测试会报告为跳过而非失败：要么是因为编译器拒绝该程序（`JIT mode does not support`），要么是因为测试首行注明了 `no-jit`。应优先采用可移植的断言而非跳过某后端；数学测试允许超越函数结果存在微小的舍入差异。该后端的剩余局限与可能解决方案见 `docs/design/jit_backend.md`。
+TinyCC 运行在 sanitizer 下会被跳过，因为此时未插桩的程序运行在已插桩的编译器内部，且在编译器退出时仍持有其运行时分配。只有首行明确标注 `no-jit` 的测试才会按标记跳过，后端拒绝执行则记为失败。应优先采用可移植的断言而非跳过某后端；数学测试允许超越函数结果存在微小的舍入差异。该后端的剩余局限与可能解决方案见 `docs/design/jit_backend.md`。
 
 <a id="expected-output-and-diagnostics"></a>
 ## 预期输出与诊断信息

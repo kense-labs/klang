@@ -771,6 +771,12 @@ static void k_jit_diag_cb(void *opaque, const char *msg) {
     KBuf *b = (KBuf *)opaque;
     if (msg) kbuf_append(b, msg, strlen(msg));
     kbuf_push(b, '\n');
+    if (msg && strstr(msg, "thread-local storage not supported")) {
+        static const char hint[] =
+            "hint: use K_C_TLS(type, name) and *name() in included C, "
+            "or build native TLS in a separate library.\n";
+        kbuf_append(b, hint, sizeof(hint) - 1);
+    }
 }
 
 typedef struct KJitBtCtx {

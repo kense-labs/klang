@@ -1,4 +1,4 @@
-// no-jit — uses thread_spawn for live loopback TCP MySQL 8 mock server
+// Uses thread_spawn for live loopback TCP MySQL 8 mock server
 // Wave 26 E2E test (209 pure-K stdlib modules / 86 verified):
 // live TCP `net.mysql` client (HandshakeV10 -> HandshakeResponse41 -> OK/ERR,
 // PING, QUERY, QUIT), `net.pool_mgr`, `http.webhook`, and `diag.watchdog`.

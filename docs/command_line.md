@@ -115,11 +115,11 @@ the code given to `exit(code)`, and 1 when the program fails a check or
 calls `abort` (`klang runtime error: ...` on stderr). A program that does
 not compile also exits with 1, after its errors.
 
-What a run cannot do, a build can:
+A run supports worker threads, typed queues and contained aborts. The host
+runtime provides thread-local storage for K programs.
 
-* A program that starts threads must be built. TinyCC cannot place the
-  thread-local storage that each worker's data stacks are kept in, so
-  `k run` refuses it.
+Remaining differences from a build include the following.
+
 * TinyCC does not optimize, so a run is for trying things out, and
   timing is done on a build.
 * An `extern fn` that binds a C library function resolves in a run only

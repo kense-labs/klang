@@ -550,6 +550,9 @@ if(K_BUILD_LSP_TESTS)
             COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/cli_split_c_e2e.py" "$<TARGET_FILE:k>")
         add_test(NAME cli_fix_e2e_test
             COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/cli_fix_e2e.py" "$<TARGET_FILE:k>")
+        add_test(NAME jit_tls_test
+            COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/jit_tls_test.py" "$<TARGET_FILE:k>")
+        set_tests_properties(jit_tls_test PROPERTIES TIMEOUT 180)
         add_test(NAME runtime_kend_stdin_deadlock_test
             COMMAND ${K_TEST_PYTHON} "${CMAKE_CURRENT_SOURCE_DIR}/test/runtime_kend_stdin_deadlock_test.py" "$<TARGET_FILE:k>")
         set_tests_properties(runtime_kend_stdin_deadlock_test PROPERTIES TIMEOUT 30)

@@ -825,7 +825,7 @@ What changes in practice:
 - **A global incremented in a worker changes the worker's copy only.** Shared counters become messages.
 - **Parallel-for over a big array** means splitting it into chunks, sending each chunk (or its index range plus the data it needs) as a job, and merging results.
 - **Libraries with a main-thread rule** (`gfx`, `ui`, `audio`, `physics`) are rejected at compile time if reachable from a `thread_fn`.
-- Threads need a real C compiler build (`k build` or `-o`); the in-process TinyCC runner can't place thread-local storage.
+- K threads work in both `k build` and `k run`. The TinyCC runner uses the host runtime for thread-local storage.
 
 ## Serialization: your data is already a file format
 

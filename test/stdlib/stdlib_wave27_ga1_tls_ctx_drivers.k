@@ -1,4 +1,4 @@
-// no-jit — uses thread_spawn for live loopback TLS 1.3 PG/MySQL/Redis/Kafka mock servers
+// Uses thread_spawn for live loopback TLS 1.3 PG/MySQL/Redis/Kafka mock servers
 // Wave 27 E2E test (GA-1): Pure-K TLS 1.3 + context::Context + sql::Params/TxState/ConnPool
 // integration across `net.pg`, `net.mysql`, `net.redis`, `net.kafka`, and `sql`.
 

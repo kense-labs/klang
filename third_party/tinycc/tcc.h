@@ -507,7 +507,8 @@ struct SymAttr {
     dllimport   : 1,
     addrtaken   : 1,
     nodebug     : 1,
-    xxxx        : 2; /* not used */
+    jit_tls     : 1, /* in-memory TLS template, see tccgen.c */
+    xxxx        : 1; /* not used */
 };
 
 /* function attributes or temporary attributes for parsing */

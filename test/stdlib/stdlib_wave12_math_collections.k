@@ -82,6 +82,12 @@ fn test_checked() {
     assert(!oksh2);
     let _, oksh3 = checked::shl_u64(1, 64);
     assert(!oksh3);
+    let sh4, oksh4 = checked::shl_u64(umax, 63);
+    assert(oksh4 && sh4 == 0x8000000000000000);
+    let sh5, oksh5 = checked::shl_u64(umax, 0);
+    assert(oksh5 && sh5 == umax);
+    let sh6, oksh6 = checked::shl_u64(0x8000000000000000, 1);
+    assert(oksh6 && sh6 == 0);
 
     assert(checked::sat_add_i64(5, 7) == 12);
     assert(checked::sat_add_i64(imax, 10) == imax);

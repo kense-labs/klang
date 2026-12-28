@@ -3997,6 +3997,171 @@ fn main() {
             assert o_bnc == o_bnn and "100! / 9900 == 98!: true" in o_bnn, (o_bnc, o_bnn)
         print("  [E2E PASS] Sprint 4 (verifier cast soundness, signed/neg div/mod parity, par-for cast race guard, native custom format() & 08_bignum) verified")
 
+        # Include high bits, a non-contiguous constant mask and compound assignments.
+        u64_src = td4 / "u64_bitops.k"
+        u64_src.write_text("""
+fn bitand_u64(x: u64, y: u64) -> u64 ensures result == (x & y) { return x & y; }
+fn bitor_u64(x: u64, y: u64) -> u64 ensures result == (x | y) { return x | y; }
+fn bitxor_u64(x: u64, y: u64) -> u64 ensures result == (x ^ y) { return x ^ y; }
+fn bitnot_u64(x: u64) -> u64 ensures result == ~x { return ~x; }
+fn shl_u64(x: u64, s: u64) -> u64
+    requires x <= 100 && s < 4
+    ensures result == (x << s)
+{ return x << s; }
+fn shr_u64(x: u64, s: u64) -> u64
+    requires s < 64
+    ensures result == (x >> s)
+{ var a = x; a >>= s; return a; }
+fn mix(x: u64, y: u64) -> u64
+    ensures result == (((x & y) | x) ^ y)
+{ var a = x; a &= y; a |= x; a ^= y; return a; }
+fn mask(x: u64) -> u64 ensures result == (x & 42) { return x & 42; }
+fn top(x: u64) -> u64 requires x <= 1 ensures result == (x << 63)
+{ var a = x; a <<= 63; return a; }
+fn main() {
+    let a: u64 = 0xF0F0F0F0F0F0F0F0;
+    let b: u64 = 0x0F0F0F0F12345678;
+    print(bitand_u64(a, b)); print(bitor_u64(a, b)); print(bitxor_u64(a, b));
+    print(bitnot_u64(a)); print(shl_u64(13, 2)); print(shr_u64(a, 63));
+    print(mix(a, b)); print(mask(a)); print(top(1));
+}
+""", encoding="utf-8")
+        a, b = 0xF0F0F0F0F0F0F0F0, 0x0F0F0F0F12345678
+        expected = (a & b, a | b, a ^ b, ~a & ((1 << 64) - 1), 52, 1, a ^ b, a & 42, 1 << 63)
+        verify_multi_backend(exe, u64_src, "\n".join(map(str, expected)))
+
+        bad_u64 = td4 / "bad_u64.k"
+        bad_u64.write_text("""
+fn wrong_mask(x: u64, s: u64, t: u64) -> u64
+    requires x == 0x8000000000000000 && s == 0 && t == 1
+    ensures result == ((x & (0xffffffffffffffff >> s)) << t)
+{ return (x & (0xffffffffffffffff >> s)) << t; }
+fn high_lost(x: u64, y: u64) -> u64 requires x == 0x8000000000000000 && y == 1
+    ensures result <= 9223372036854775807 { return x | y; }
+fn wrong(x: u64) -> u64 requires x == 0x8000000000000000
+    ensures result == (x & 0x8000000000000000) { return 0; }
+fn invalid(x: u64, s: u64) -> u64 requires s == 64 ensures result == (x >> s) { return x >> s; }
+fn overflow_shift(x: u64) -> u64 requires x == 2
+    ensures result == (x << 63) { var a = x; a <<= 63; return a; }
+fn main() {}
+""", encoding="utf-8")
+        for src, good, bad in ((u64_src, 9, 0), (bad_u64, 0, 5)):
+            args = [str(exe), "verify", "--solver", "builtin", "--no-cache", "--timeout", "30000", "--json"]
+            if has_z3_s4:
+                args.append("--cross-check")
+            result = run_text([*args, str(src)], env=env_s4)
+            report = json.loads(result.stdout)
+            summary = report["summary"]
+            assert result.returncode == int(bool(bad)) and report["ok"] == (bad == 0), report
+            assert summary["smt_verified"] == good and summary["counterexamples"] == bad, report
+            assert summary["unknown"] == 0, report
+            if has_z3_s4:
+                assert summary["cross_checked"] == good + bad and summary["cross_disagreements"] == 0, report
+                assert all("agree" in obligation["detail"] for fn in report["functions"]
+                           for obligation in fn["obligations"] if obligation["kind"] == "ensures"), report
+
+        print("  [E2E PASS] U64 bitwise and shift contracts, counterexamples and runtime parity")
+
+        jit_thread_fixtures = (
+            ROOT / "test" / "threads" / "thread_tls_channels.k",
+            ROOT / "test" / "threads" / "thread_raw_tls.k",
+            ROOT / "test" / "threads" / "thread_callback_stack.k",
+            ROOT / "test" / "threads" / "thread_contained.k",
+            ROOT / "test" / "threads" / "thread_cap.k",
+            ROOT / "test" / "threads" / "queue_bounds.k",
+            ROOT / "test" / "codegen" / "append_limited_queue.k",
+            ROOT / "test" / "typing" / "const_types.k",
+            ROOT / "test" / "syntax" / "namespaces.k",
+            ROOT / "test" / "stdlib" / "stdlib_native_caps.k",
+        )
+        for fixture in jit_thread_fixtures:
+            expected = (ROOT / "test" / "expected" / (fixture.stem + ".out")).read_text()
+            first_line = fixture.read_text().splitlines()[0]
+            defines = ["-D" + first_line.split()[-1]] if first_line.startswith("// runtime-define: ") else []
+            for level in ("-O0", "-O2"):
+                result = subprocess.run([str(exe), level, *defines, "--jit", str(fixture)],
+                                        cwd=ROOT, capture_output=True, text=True, timeout=60)
+                assert result.returncode == 0 and result.stdout == expected, (
+                    fixture.name, level, result.returncode, result.stdout, result.stderr
+                )
+
+        # An included C header can use host-backed TLS without SHF_TLS.
+        tls_header = td4 / "external_tls.h"
+        tls_program = td4 / "external_tls.k"
+        tls_header.write_text("""
+typedef struct { int64_t value; } State;
+K_C_TLS(State, local_state)
+K_C_TLS(int64_t, local_count)
+static int64_t tick(int64_t n) {
+    local_state()->value += n;
+    return local_state()->value + ++*local_count();
+}
+""")
+        tls_program.write_text("""
+extern fn tick(n: i64) -> i64;
+thread_fn run_tick() {
+    assert(tick(20) == 21);
+    assert(tick(20) == 42);
+}
+fn main() {
+    print(tick(1));
+    let a = thread_spawn(run_tick);
+    let b = thread_spawn(run_tick);
+    thread_wait(a);
+    thread_wait(b);
+    print(tick(1));
+}
+""")
+        for level in ("-O0", "-O2"):
+            cmd = [str(exe), level, "--include", str(tls_header), str(tls_program)]
+            result = subprocess.run([cmd[0], "--jit", *cmd[1:]], capture_output=True, text=True, timeout=60)
+            assert result.returncode == 0 and result.stdout == "2\n4\n", result
+            binary = td4 / ("external_tls.exe" if sys.platform == "win32" else "external_tls")
+            built = run_text([cmd[0], "build", "-o", str(binary), *cmd[1:]])
+            assert built.returncode == 0, built
+            result = subprocess.run([str(binary)], capture_output=True, text=True, timeout=30)
+            assert result.returncode == 0 and result.stdout == "2\n4\n", result
+
+        # Both C TLS spellings and the runtime alias must isolate workers.
+        for specifier in ("K_TLS", "_Thread_local", "__thread"):
+            tls_header.write_text(f"static {specifier} int64_t value, count;\n"
+                                  "static int64_t tick(int64_t n) { value += n; return value + ++count; }\n")
+            result = run_text([str(exe), "--jit", "--include", str(tls_header), str(tls_program)])
+            assert result.returncode == 0 and result.stdout == "2\n4\n", result
+
+        # A blocked worker must neither hold up process exit nor run in unloaded code.
+        parked = td4 / "parked.k"
+        parked.write_text("""thread_fn park() { qput(true); qget<i64>(); }
+fn main() { thread_spawn(park); print(qget<bool>()); }
+""")
+        result = subprocess.run([str(exe), "--jit", str(parked)], cwd=ROOT,
+                                capture_output=True, text=True, timeout=30)
+        assert result.returncode == 0 and result.stdout == "true\n", result
+        # Neither exiting on a foreign stack nor returning with a detached
+        # callback may unwind through the main thread's setjmp target.
+        foreign = td4 / "foreign_exit.k"
+        for body, finish, expected_code in (
+            ('print("worker"); exit(23);', 'ffi::thread_join_raw(handle);', 23),
+            ('qput(true); qget<i64>();', 'ffi::thread_detach_raw(handle); assert(qget<bool>()); print("worker"); exit(17);', 17),
+        ):
+            foreign.write_text(f"""
+import ffi;
+export raw "k_test_foreign_exit" fn foreign_exit(arg: u64) {{
+    assert(arg == 42);
+    {body}
+}}
+fn main() {{
+    let handle = ffi::thread_spawn_raw(c_fn_ptr(foreign_exit), 42);
+    assert(handle != 0);
+    {finish}
+}}
+""")
+            result = subprocess.run([str(exe), "--jit", str(foreign)], cwd=ROOT,
+                                    capture_output=True, text=True, timeout=30)
+            assert result.returncode == expected_code and result.stdout == "worker\n", result
+
+        print("  [E2E PASS] TinyCC worker TLS, queues, abort containment and process exit")
+
     print("diff_backends.py: ALL E2E TESTS PASSED")
 
 

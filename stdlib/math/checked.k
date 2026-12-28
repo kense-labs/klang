@@ -81,7 +81,9 @@ fn shl_u64(a: u64, shift: i64) -> u64, bool
     ensures shift_ok: result_1 == (0 <= shift && shift < 64)
 {
     if shift < 0 || shift >= 64 { return 0, false; }
-    return a << (shift as u64), true;
+    // The flag checks the count. Discard outgoing bits before the shift.
+    let k = shift as u64;
+    return (a & (U64_MAX >> k)) << k, true;
 }
 
 // Saturating signed addition: clamps at `I64_MAX` / `I64_MIN`.

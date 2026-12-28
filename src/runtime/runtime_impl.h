@@ -1955,8 +1955,7 @@ K_API void k_rt_start(int argc, char **argv, uint64_t reserve, uint64_t gap,
 
 /* The inverse, on main's thread: its regions and registry, then the fault
    handling and the arguments. k_rt_stop (runtime_threads.h) adds the
-   thread programs' part; the JIT host calls this directly, since a program
-   it runs may return from main with workers still running (jit_runtime.c). */
+   thread programs' part. The JIT only stops a quiescent runtime. */
 static void k_rt_release(void) {
     k_release_regions();
     k_fault_uninstall();
@@ -1996,24 +1995,21 @@ static void WINAPI k_raw_fls_dtor(PVOID p) {
 }
 K_API void k_raw_once_lock(void) { AcquireSRWLockExclusive(&k_raw_init_mu); }
 K_API void k_raw_once_unlock(void) { ReleaseSRWLockExclusive(&k_raw_init_mu); }
-K_API void k_raw_attach_foreign(int64_t regions, void (*cleanup)(void)) {
-    k_regions_begin(regions);
-    k_native_stack_init();
-    if (!cleanup) return;
+static void k_raw_register_cleanup(void (*cleanup)(void)) {
     AcquireSRWLockExclusive(&k_raw_init_mu);
     if (k_raw_fls_idx == FLS_OUT_OF_INDEXES) k_raw_fls_idx = FlsAlloc(k_raw_fls_dtor);
     DWORD idx = k_raw_fls_idx;
     ReleaseSRWLockExclusive(&k_raw_init_mu);
-    if (idx != FLS_OUT_OF_INDEXES) {
-        k_raw_dtor_rec *r = (k_raw_dtor_rec *)malloc(sizeof(k_raw_dtor_rec));
-        if (r) {
-            r->fn = cleanup;
-            FlsSetValue(idx, r);
-        }
+    if (idx == FLS_OUT_OF_INDEXES) k_panic("cannot allocate foreign thread cleanup key");
+    k_raw_dtor_rec *r = (k_raw_dtor_rec *)FlsGetValue(idx);
+    if (r) { r->fn = cleanup; return; }
+    r = (k_raw_dtor_rec *)malloc(sizeof(*r));
+    if (!r) k_panic("cannot allocate foreign thread cleanup");
+    r->fn = cleanup;
+    if (!FlsSetValue(idx, r)) {
+        free(r);
+        k_panic("cannot register foreign thread cleanup");
     }
-}
-K_API void k_raw_detach_foreign(void) {
-    k_release_regions();
 }
 #else
 static pthread_mutex_t k_raw_init_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -2028,23 +2024,30 @@ static void k_raw_tls_dtor(void *p) {
 }
 K_API void k_raw_once_lock(void) { pthread_mutex_lock(&k_raw_init_mu); }
 K_API void k_raw_once_unlock(void) { pthread_mutex_unlock(&k_raw_init_mu); }
-K_API void k_raw_attach_foreign(int64_t regions, void (*cleanup)(void)) {
-    k_regions_begin(regions);
-    k_native_stack_init();
-    if (!cleanup) return;
+static void k_raw_register_cleanup(void (*cleanup)(void)) {
     pthread_mutex_lock(&k_raw_init_mu);
-    if (!k_raw_tls_key_ready) {
-        if (pthread_key_create(&k_raw_tls_key, k_raw_tls_dtor) == 0) k_raw_tls_key_ready = 1;
-    }
+    if (!k_raw_tls_key_ready && !pthread_key_create(&k_raw_tls_key, k_raw_tls_dtor))
+        k_raw_tls_key_ready = 1;
     int ready = k_raw_tls_key_ready;
     pthread_mutex_unlock(&k_raw_init_mu);
-    if (ready) {
-        k_raw_dtor_rec *r = (k_raw_dtor_rec *)malloc(sizeof(k_raw_dtor_rec));
-        if (r) {
-            r->fn = cleanup;
-            pthread_setspecific(k_raw_tls_key, r);
-        }
+    if (!ready) k_panic("cannot allocate foreign thread cleanup key");
+    k_raw_dtor_rec *r = (k_raw_dtor_rec *)pthread_getspecific(k_raw_tls_key);
+    if (r) { r->fn = cleanup; return; }
+    r = (k_raw_dtor_rec *)malloc(sizeof(*r));
+    if (!r) k_panic("cannot allocate foreign thread cleanup");
+    r->fn = cleanup;
+    if (pthread_setspecific(k_raw_tls_key, r)) {
+        free(r);
+        k_panic("cannot register foreign thread cleanup");
     }
+}
+#endif
+
+#ifndef __wasi__
+K_API void k_raw_attach_foreign(int64_t regions, void (*cleanup)(void)) {
+    if (cleanup) k_raw_register_cleanup(cleanup);
+    k_regions_begin(regions);
+    k_native_stack_init();
 }
 K_API void k_raw_detach_foreign(void) {
     k_release_regions();
