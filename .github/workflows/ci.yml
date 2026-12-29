@@ -75,6 +75,9 @@ jobs:
       # is what the Visual Studio generator reads; passing both builds Debug
       # (asserts on) everywhere.
       - name: Configure
+        # A C-only toolchain must be enough for the native packages too.
+        env:
+          CXX: klang-no-cxx-compiler
         run: cmake -B build -DCMAKE_BUILD_TYPE=Debug -DK_BUILTIN_LIBS=all -DK_BUILD_LSP_TESTS=ON
 
       - name: Build

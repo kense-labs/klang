@@ -25,7 +25,29 @@ set_property(DIRECTORY PROPERTY K_PACKAGE_LICENSES "box3d\t${k_box3d_SOURCE_DIR}
 # static whatever BUILD_SHARED_LIBS says elsewhere.
 set(BOX3D_DOUBLE_PRECISION OFF CACHE BOOL "" FORCE)
 set(BUILD_SHARED_LIBS OFF)
-add_subdirectory("${k_box3d_SOURCE_DIR}" box3d EXCLUDE_FROM_ALL)
+# The pinned project enables CXX for its tools, but every library source is
+# C17. Keep upstream's source list, SIMD and deterministic FP settings. Make
+# a private build-tree copy so a shared FetchContent checkout stays untouched.
+set(box3d_c_dir "${CMAKE_CURRENT_BINARY_DIR}/box3d-c")
+file(GLOB_RECURSE box3d_files RELATIVE "${k_box3d_SOURCE_DIR}"
+     "${k_box3d_SOURCE_DIR}/include/*" "${k_box3d_SOURCE_DIR}/src/*")
+foreach(file IN LISTS box3d_files)
+    if(NOT file STREQUAL "src/CMakeLists.txt")
+        configure_file("${k_box3d_SOURCE_DIR}/${file}" "${box3d_c_dir}/${file}" COPYONLY)
+    endif()
+endforeach()
+foreach(file IN ITEMS CMakeLists.txt src/CMakeLists.txt)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${k_box3d_SOURCE_DIR}/${file}")
+    file(READ "${k_box3d_SOURCE_DIR}/${file}" script)
+    if(file STREQUAL "CMakeLists.txt")
+        string(REPLACE "LANGUAGES C CXX" "LANGUAGES C" script "${script}")
+    else()
+        # Upstream tests the compiler ID for a clang-cl warning on C files.
+        string(REPLACE "CMAKE_CXX_COMPILER_ID" "CMAKE_C_COMPILER_ID" script "${script}")
+    endif()
+    file(CONFIGURE OUTPUT "${box3d_c_dir}/${file}" CONTENT "${script}" @ONLY)
+endforeach()
+add_subdirectory("${box3d_c_dir}" box3d EXCLUDE_FROM_ALL)
 # Box3D asks for the debug C runtime in a debug build; everything of K's
 # links the release one.
 set_target_properties(box3d PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded")
@@ -58,5 +80,5 @@ if(K_ENABLE_COVERAGE AND CMAKE_C_COMPILER_ID MATCHES "Clang")
     target_compile_definitions(k_physics PRIVATE K_COVERAGE_BUILD=1)
 endif()
 
-get_directory_property(physics_box3d_version DIRECTORY "${k_box3d_SOURCE_DIR}" DEFINITION box3d_VERSION)
+get_directory_property(physics_box3d_version DIRECTORY "${box3d_c_dir}" DEFINITION box3d_VERSION)
 message(STATUS "physics: Box3D ${physics_box3d_version}, static")

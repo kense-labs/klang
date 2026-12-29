@@ -86,7 +86,7 @@ k run && k test -j auto --doc && k format --check .
 <a id="why-k"></a>
 ## 核心价值
 
-- **100% 纯 K 自举内核（全仓零 C++）**：编译器、CLI、LSP（`k lsp`）、DAP（`k dap`）、声明式项目任务与依赖管理（`k.kcl`、`k task`）及可选 Cordis 微内核（`extensions/cordis/`）全部由纯 K 编写，通过 **8 分片三阶段逐字节不动点自举验证**（`bootstrap/k_selfhost_{common.h,h,00..07.c}` == Stage-1 == Stage-2），全仓仅保留 **5 个纯 C11 宿主文件（1,648 行）**，零 C++ 依赖。
+- **100% 纯 K 自举内核（核心无需 C++）**：编译器、CLI、LSP（`k lsp`）、DAP（`k dap`）、声明式项目任务与依赖管理（`k.kcl`、`k task`）及可选 Cordis 微内核（`extensions/cordis/`）全部由纯 K 编写，通过 **8 分片三阶段逐字节不动点自举验证**（`bootstrap/k_selfhost_{common.h,h,00..07.c}` == Stage-1 == Stage-2），使用 **5 个纯 C11 宿主文件（1,648 行）**，核心无需 C++ 编译器。
 - **无 GC 停顿、低心智负担的内存安全**：地址稳定虚拟内存数据栈（含大分配守卫间隙检查 `k_stack_check_large`）+ 作用域退出确定性回退、编译期引用根/所有权验证（含 LIFO `defer` 缩容拦截与 `errdefer` 互斥所有权）、边界检查消除（BCE）、非空 `TY_REF` 零开销哨兵返回与 `defer` / `errdefer` / `using`，在零隐式堆逃逸前提下提供 C 级存储掌控力。
 - **全面超越极致优化 Rust（同机配对 + 三端矩阵双重实证）**：同机配对实测全面领先开启全量极致编译选项的 Rust（`rustc 1.98.1`，`opt-level=3`，`lto="fat"`，`codegen-units=1`，`panic="abort"`，`-C target-cpu=native`），`--first k` **20/20 更快**（综合 **`1.240×`**，同算法 **`1.125×`**，惯用写法 **`1.867×`**，`sexp-owned` **`1.408×`**），`--first rust` 稳定 **`1.227×`**（**19/20 更快、0/20 统计显著更慢**），同时二进制缩小 **7.2×**、冷编译提速 **2.5×**、全部 20 组峰值内存更低。
 - **零外部依赖原生数学形式化验证（`k verify` 与 `k claims`）**：编译器内置纯 K 数学定理证明器（默认 `--solver builtin`，可选 `--solver z3`，以及 fail-closed 差分审计 `--cross-check` 与 `--stats`），无需安装任何外部求解器。支持逐级安全限定符（`checkfree`、`abortfree`、`total`、`nowrap`、`default abortfree;`、`default nowrap;`、`may_abort`）、`requires`/`ensures`/`struct invariant`（含嵌套标量结构体与浮点结构体不变量）、循环 `invariant`/`decreases`（含早退 `return`/`break`/`continue`、LIFO `defer`、`guard`、值语义块与 `for`/`while` 零可信基 Template Houdini）、良基归纳 `recursive fn` + `decreases`、双变量嵌套量词与二分查找精确不存在证明 + `swap` 数组帧、纯 K 零依赖有界浮点（`f64`/`f32` + McCormick 双线性包络 + `smoothstep` SOS + 卡尔曼增益与方差收缩）、比例缩放整数除法与原生 `min`/`max`/`abs`/`clamp` + 精确 `~x` 位取反、可增长 `T[>..]` / 有界 `T[..N]` 容器契约、结构体定长数组字段与 SoA 结构体切片（`Point[:]`）、变量移位与非负位运算区间公理（64 变量 Omega-Test FM 求解器）、流敏感可空引用 `T&?` 空安全、多返回值契约（`result_0..result_7`）、精确截断转换 `as!`、子切片（`xs[lo..hi]`）、带负载 `enum` ADT 与 `match`、复合结构体/枚举 `==`/`!=`、编译期擦除 `spec fn`/`forall`/`exists`/`old`/`distinct`/`ghost`、静态证明无竞态的 `par for`（自动生成 OpenMP/Clang/GCC 并行向量化指令）、三阶段 `Vacuous`/`Weak-Spec`/`SMT-Verified` 自闭环证明、`--freeze` 防削弱锁、`--emit-repro`/`--replay`、富 `--sarif` 2.1.0（含 `codeFlows` 反例追踪）、`--proof-cert` + 离线密码学验签 `--verify-cert`、可复现 `--emit-smt2` 审计导出、`--dir` 批量验证与完整 C11 `--emit-bmc` 校验桩导出。详见 [原生数学形式化验证指南](docs/zh/formal_verification.md) 与 [声音性证明台账](docs/SOUNDNESS_RECORD.md)。
@@ -256,7 +256,9 @@ macOS arm64 与 Linux x64/arm64 均提供可复现的 `core` 核心压缩包（�
 <a id="build-from-source"></a>
 ## 从源码构建
 
-需要 CMake 3.27+、C11 编译器、Git，以及运行测试所需的 Python 3（包括可选纯 K Cordis 扩展在内，全仓均无需 C++ 编译器）。在仓库根目录执行：
+默认核心与可选 Cordis 扩展需要 CMake 3.27+、C11 编译器和 Git，测试使用 Python 3。选择 `physics` 或 `all` 时，Box3D 及其封装需要 C17。以上配置仅构建所需的 C 库，无需 C++ 编译器。Linux X11 图形构建还需要 SDL 的依赖，包括 XTest（Ubuntu 的 `libxtst-dev`），详见 [CI 依赖清单](.github/workflows/ci.yml)。
+
+在仓库根目录执行以下命令
 
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
