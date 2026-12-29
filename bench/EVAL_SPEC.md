@@ -77,12 +77,14 @@ python3.12 bench/run_bench.py --no-jit                # 跳过 TinyCC 行
 参数：`--only`、`--sizes small,medium,large`、`--toolchains`（默认全部发现）、`--reps`（默认 3）、`--exe`、`--out`、`--skip-build`、`--report-only`、`--no-jit`、`--compare`、`--compare-sizes`。
 基线：K `k -O2 --standalone -D K_STACK_RESERVE=2147483648ull`；C++ `-O2`（MSVC `/O2`）`-D BENCH_N=<n> -D VARIANT=<v>`；Rust `rustc -O -C codegen-units=1`。计时：整进程 wall time，2 次预热后取 `--reps` 次最佳；峰值内存 `ru_maxrss`（macOS 为字节）。校验：所有实现的 checksum 行必须一致。
 
-### 3.2 配对 K vs Rust：`bench/paired.py`
+### 3.2 配对 K vs Rust
+
+在仓库根目录运行 `python3 bench/run_bench.py paired --help` 查看参数。以下为 macOS 示例，先将 `K_RELEASE` 设为已安装的 K 发布目录。
 
 ```
 RUSTC=~/.rustup/toolchains/1.98.1-aarch64-apple-darwin/bin/rustc
-/opt/homebrew/bin/python3.12 bench/paired.py \
-  --exe <安装布局>/k --cc /usr/bin/clang --rustc "$RUSTC" \
+python3 bench/run_bench.py paired \
+  --exe "$K_RELEASE/k" --cc /usr/bin/clang --rustc "$RUSTC" \
   --out bench/gen/paired-$(date +%Y%m%d) --extreme-rust \
   --k-flags "-O3 --lto --cpu=native" --reps 7 --warmup 2
 ```
@@ -127,7 +129,7 @@ cmake --build build-release --parallel
 | 层 | "最快" 配置 | "惯用/默认" 配置 |
 |---|---|---|
 | K | `k build -O3 --lto --cpu=native`（配对套件同） | `k -O2`（`run_bench.py` 默认） |
-| Rust | `-C opt-level=3 -C lto=fat -C codegen-units=1 -C panic=abort -C target-cpu=native`（`paired.py --extreme-rust`；通过 Cargo `[profile.release]`） | `rustc -O -C codegen-units=1`（`run_bench.py` 默认） |
+| Rust | `-C opt-level=3 -C lto=fat -C codegen-units=1 -C panic=abort -C target-cpu=native`（`run_bench.py paired --extreme-rust`；通过 Cargo `[profile.release]`） | `rustc -O -C codegen-units=1`（`run_bench.py` 默认） |
 | C++ | `clang++ -O3 -march=native -flto -DNDEBUG -std=c++20`（macOS arm64；无 MSVC） | `clang++ -O2 -std=c++20`（`run_bench.py` 默认） |
 | 分配器 | 三者统一：系统 malloc（macOS `libmalloc`）或统一挂 mimalloc（当前缺失，见 §6） | 同左 |
 | 库对齐 | JSON：`json::Reader` / `json::parse` vs serde（kostya2）；哈希：std `hash` vs FNV-1a（C++ / Rust 开放寻址行）；正则：std `regex` vs regex-lite / RE2 | 外部套件各自的 Makefile 规则 |
@@ -208,7 +210,7 @@ cmake --build build-release --parallel
 ## 8. 执行顺序（后续阶段）
 
 1. 构建 Release `k`，生成安装布局；`rustup default 1.98.1` 或显式路径。
-2. `python3.12 bench/paired.py … --extreme-rust --k-flags "-O3 --lto --cpu=native"`，复现 2026-11-28 的 10 组配对（预期 overall ≈ 1.17）。
+2. `python3.12 bench/run_bench.py paired … --extreme-rust --k-flags "-O3 --lto --cpu=native"`，复现 2026-11-28 的 10 组配对（预期 overall ≈ 1.17）。
 3. `python3.12 bench/run_bench.py --exe <release k> --toolchains clang`，得到本机 16 基准全表（C++ 列只有 clang）。
 4. `bce_ab.py` + `bce_fuzz.py`，记录 BCE 覆盖率与增益。
 5. 按 §6 的优先级补：RSS、编译时间、启动地板、`spawn_cost.k`、`xctrace` 剖析。

@@ -102,7 +102,7 @@ See [Install options](#install-a-release) (`mise`, `--profile core`, manual arch
 
 ## Benchmarks vs Extreme Rust
 
-Manifest-verified paired harness (`bench/paired/run.py --extreme-rust`, 7 measured interleaved pairs per size, Apple M6, `rustc 1.98.1`, `opt-level=3`, `lto="fat"`, `codegen-units=1`, `panic="abort"`, `-C target-cpu=native` vs `k build -O3 --lto --cpu=native`, both `--first k` and `--first rust` orders):
+The [paired benchmark](bench/EVAL_SPEC.md#32-配对-k-vs-rust) used `--extreme-rust` and 7 measured interleaved pairs per size (Apple M6, `rustc 1.98.1`, `opt-level=3`, `lto="fat"`, `codegen-units=1`, `panic="abort"`, `-C target-cpu=native` vs `k build -O3 --lto --cpu=native`, both `--first k` and `--first rust` orders).
 
 | Workload | Series | Size | K median | Extreme Rust median | Rust / K (`--first k`, 95% CI) | Rust / K (`--first rust`) | Peak RSS (K vs Rust) |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -179,7 +179,7 @@ Default builds (`K_ENABLE_CORDIS=OFF`) are strictly pure K core (zero Cordis cod
 | **Language server (`k lsp`)** | `src/k/compiler/lsp_{server,workspace,analysis,features}.k` | [`language-server.svg`](docs/diagrams/svg/language-server.svg) | [Editors](docs/editors.md) · [LSP design](docs/design/language_server.md) |
 | **Stdlib & native packages** | `stdlib/**/*.k` (210 pure-K modules, 100 verified) · `packages/` (`gfx`, `audio`, `ui`, `physics`) | [`libraries.svg`](docs/diagrams/svg/libraries.svg) | [Stdlib](docs/stdlib.md) · [Packages](docs/packages.md) |
 | **Optional Cordis & guests** | `extensions/cordis/` (pure K: `k-cordis`, TCP, CPython/QuickJS/TS) | [`cordis.svg`](docs/diagrams/svg/cordis.svg) · [`guest-languages.svg`](docs/diagrams/svg/guest-languages.svg) · [`hosted-providers.svg`](docs/diagrams/svg/hosted-providers.svg) | [Cordis design](docs/design/cordis_microkernel.md) · [Embedded languages](docs/design/embedded_languages.md) |
-| **Benchmarks vs Extreme Rust** | `bench/paired/run.py --extreme-rust` | [`benchmark-architecture.svg`](docs/diagrams/svg/benchmark-architecture.svg) | [v0.7.0 report](https://github.com/kense-labs/klang/blob/main/verification/perf-v070/README.md) |
+| **Benchmarks vs Extreme Rust** | [`python3 bench/run_bench.py paired --help`](bench/EVAL_SPEC.md) | [`benchmark-architecture.svg`](docs/diagrams/svg/benchmark-architecture.svg) | [v0.7.0 report](https://github.com/kense-labs/klang/blob/main/verification/perf-v070/README.md) |
 
 </details>
 

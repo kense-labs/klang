@@ -405,6 +405,25 @@ class TestArchiveRelease(unittest.TestCase):
 # 3. scripts/check_doc_examples.py
 # ---------------------------------------------------------------------------
 
+class TestDocumentedExamples(unittest.TestCase):
+    def test_paired_benchmark_entry_point(self):
+        command = "python3 bench/run_bench.py paired --help"
+        for doc in ("README.md", "README.zh-CN.md", "bench/EVAL_SPEC.md"):
+            text = (REPO_ROOT / doc).read_text(encoding="utf-8")
+            self.assertIn(command, text)
+            self.assertNotIn("bench/paired/run.py", text)
+        help_text = subprocess.check_output(
+            [sys.executable, *command.split()[1:]], cwd=REPO_ROOT, text=True)
+        for flag in ("--exe", "--cc", "--rustc", "--out", "--extreme-rust"):
+            self.assertIn(flag, help_text)
+
+    def test_closure_signatures(self):
+        for doc, signature in (("k_spec.md", "fn[captures](parameters) -> Results { body }"),
+                               ("reference.md", "fn[N](A) -> R")):
+            for path in (REPO_ROOT / "docs", REPO_ROOT / "docs/zh"):
+                self.assertIn(f"`{signature}`", (path / doc).read_text(encoding="utf-8"))
+
+
 class TestCheckDocExamples(unittest.TestCase):
     def _make_mock_compiler(self, td: Path) -> Path:
         return make_executable(td / "mock_k.py", textwrap.dedent(f"""\

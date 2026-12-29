@@ -97,7 +97,7 @@ k run && k test -j auto --doc && k format --check .
 <a id="benchmarks-vs-extreme-rust"></a>
 ## 对比极致优化 Rust 实测数据
 
-基于哈希锁定清单的配对基准测试（`bench/paired/run.py --extreme-rust`，每规模 7 组交替配对实测，Apple M6，`rustc 1.98.1` 全开 `opt-level=3` + `lto="fat"` + `codegen-units=1` + `panic="abort"` + `-C target-cpu=native` 对比 `k build -O3 --lto --cpu=native`，同时验证 `--first k` 与 `--first rust` 双向顺序）：
+基于哈希锁定清单的[配对基准测试](bench/EVAL_SPEC.md#32-配对-k-vs-rust)（`--extreme-rust`，每种规模 7 组交替配对实测，Apple M6，`rustc 1.98.1` 全开 `opt-level=3` + `lto="fat"` + `codegen-units=1` + `panic="abort"` + `-C target-cpu=native` 对比 `k build -O3 --lto --cpu=native`，同时验证 `--first k` 与 `--first rust` 双向顺序）。
 
 | 工作负载 | 分类 | 规模 | K 中位数 | 极致 Rust 中位数 | Rust / K（`--first k`，95% CI） | Rust / K（`--first rust`） | 峰值内存（K vs Rust） |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -176,7 +176,7 @@ k run && k test -j auto --doc && k format --check .
 | **语言服务器（`k lsp`）** | `src/k/compiler/lsp_{server,workspace,analysis,features}.k` | [`language-server.svg`](docs/diagrams/svg/zh/language-server.svg) | [编辑器接入](docs/zh/editors.md) · [LSP 设计](docs/zh/design/language_server.md) |
 | **标准库与原生包** | `stdlib/**/*.k`（210 个纯 K 模块，含 100 个已验证核心模块）· `packages/`（`gfx`/`audio`/`ui`/`physics`） | [`libraries.svg`](docs/diagrams/svg/zh/libraries.svg) | [标准库](docs/zh/stdlib.md) · [原生包](docs/zh/packages.md) |
 | **可选 Cordis 与客座语言** | `extensions/cordis/`（纯 K：`k-cordis`、TCP、CPython/QuickJS/TS） | [`cordis.svg`](docs/diagrams/svg/zh/cordis.svg) · [`guest-languages.svg`](docs/diagrams/svg/zh/guest-languages.svg) · [`hosted-providers.svg`](docs/diagrams/svg/zh/hosted-providers.svg) | [Cordis 设计](docs/zh/design/cordis_microkernel.md) · [嵌入式语言](docs/zh/design/embedded_languages.md) |
-| **对比极致 Rust 基准** | `bench/paired/run.py --extreme-rust` | [`benchmark-architecture.svg`](docs/diagrams/svg/zh/benchmark-architecture.svg) | [v0.7.0 报告](https://github.com/kense-labs/klang/blob/main/verification/perf-v070/README.md) |
+| **对比极致 Rust 基准** | [`python3 bench/run_bench.py paired --help`](bench/EVAL_SPEC.md) | [`benchmark-architecture.svg`](docs/diagrams/svg/zh/benchmark-architecture.svg) | [v0.7.0 报告](https://github.com/kense-labs/klang/blob/main/verification/perf-v070/README.md) |
 
 </details>
 
