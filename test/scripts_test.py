@@ -284,6 +284,22 @@ SH_HITS: set[int] = set()
 # 1. scripts/pow10_table.py
 # ---------------------------------------------------------------------------
 
+class TestBackendSelection(unittest.TestCase):
+    def test_native_targets_and_skip_reporting(self):
+        diff = load_script_module(REPO_ROOT / "test/diff_backends.py", "diff_backends")
+        for system, arch in (("linux", "aarch64"), ("linux", "arm64"), ("linux", "x86_64"),
+                             ("win32", "AMD64"), ("darwin", "arm64")):
+            self.assertTrue(diff.native_supported(system, arch))
+        out = io.StringIO()
+        with mock.patch.object(diff.platform, "machine", return_value="unknown"), \
+             mock.patch.object(diff, "run_text", return_value=subprocess.CompletedProcess([], 0, "ok")) as run, \
+             contextlib.redirect_stdout(out):
+            diff.verify_multi_backend(Path("k"), Path("case.k"), "ok")
+        self.assertIn("[SKIP] case.k native", out.getvalue())
+        self.assertNotIn("native", out.getvalue().split("[PASS]")[-1])
+        self.assertFalse(any("--backend=native" in call.args[0] for call in run.call_args_list))
+
+
 class TestSampleOutputs(unittest.TestCase):
     def test_expected_files(self):
         samples = load_script_module(REPO_ROOT / "samples/run_samples.py", "run_samples")

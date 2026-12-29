@@ -46,51 +46,47 @@ def parse_lsp_frames(raw: bytes):
     return msgs
 
 
+def native_supported(system: str, machine: str) -> bool:
+    arch = machine.lower()
+    arm64 = arch in ("arm64", "aarch64")
+    x64 = arch in ("x86_64", "amd64")
+    return ((system == "darwin" and arm64) or
+            (system.startswith("linux") and (arm64 or x64)) or
+            (system == "win32" and x64))
+
+
 def verify_multi_backend(exe: Path, src_path: Path, expected_out: str, check_native: bool = True):
-    """Run the same program across TinyCC JIT, C -O0, C -O2, C -O2 --no-restrict, and Native ARM64."""
+    """Compare every enabled configuration with an independent expected output."""
+    configs = [("C -O0", ["-O0"]), ("C -O2", ["-O2"]),
+               ("C -O2 --no-restrict", ["-O2", "--no-restrict"])]
+    machine = platform.machine()
+    if check_native and native_supported(sys.platform, machine):
+        configs.append(("native", ["--backend=native"]))
+    else:
+        reason = f"{sys.platform}/{machine}" if check_native else "disabled for this case"
+        print(f"  [SKIP] {src_path.name} native ({reason})")
+
+    passed = []
+
+    def compare(label, result):
+        assert result.returncode == 0, f"{src_path.name} {label} exited {result.returncode}: {result.stderr}"
+        assert result.stdout.strip() == expected_out, (
+            f"{src_path.name} {label} mismatch: {result.stdout!r} != {expected_out!r}"
+        )
+        passed.append(label)
+
+    compare("JIT", run_text([str(exe), "run", str(src_path)]))
     with tempfile.TemporaryDirectory(prefix="klang_diff_") as td:
-        tdp = Path(td)
-
-        # 1. TinyCC JIT
-        r_jit = run_text([str(exe), "run", str(src_path)])
-        assert r_jit.returncode == 0, f"JIT failed on {src_path.name}:\n{r_jit.stderr}"
-        assert r_jit.stdout.strip() == expected_out, f"JIT mismatch: {r_jit.stdout!r} != {expected_out!r}"
-
-        _ext = ".exe" if sys.platform == "win32" else ""
-        # 2. C -O0
-        exe_o0 = tdp / ("out_o0" + _ext)
-        r = run_text([str(exe), "build", "-O0", str(src_path), "-o", str(exe_o0)])
-        assert r.returncode == 0, f"C -O0 build failed:\n{r.stderr}"
-        o0 = run_text([str(exe_o0)])
-        assert o0.returncode == 0 and o0.stdout.strip() == expected_out, f"C -O0 mismatch: {o0.stdout!r}"
-
-        # 3. C -O2 (with __restrict)
-        exe_o2 = tdp / ("out_o2" + _ext)
-        r = run_text([str(exe), "build", "-O2", str(src_path), "-o", str(exe_o2)])
-        assert r.returncode == 0, f"C -O2 build failed:\n{r.stderr}"
-        o2 = run_text([str(exe_o2)])
-        assert o2.returncode == 0 and o2.stdout.strip() == expected_out, f"C -O2 mismatch: {o2.stdout!r}"
-
-        # 4. C -O2 --no-restrict
-        exe_nr = tdp / ("out_nr" + _ext)
-        r = run_text([str(exe), "build", "-O2", "--no-restrict", str(src_path), "-o", str(exe_nr)])
-        assert r.returncode == 0, f"C -O2 --no-restrict build failed:\n{r.stderr}"
-        onr = run_text([str(exe_nr)])
-        assert onr.returncode == 0 and onr.stdout.strip() == expected_out, f"C -O2 --no-restrict mismatch: {onr.stdout!r}"
-
-        # 5. Native machine-code backend (macOS ARM64, Linux ARM64/x86_64, Windows x86_64)
-        _arch = platform.machine().lower()
-        _nat_ok = ((sys.platform == "darwin" and _arch in ("arm64", "aarch64")) or
-                   (sys.platform.startswith("linux") and _arch in ("x86_64", "amd64", "arm64", "aarch64")) or
-                   (sys.platform == "win32" and _arch in ("x86_64", "amd64")))
-        if check_native and _nat_ok:
-            exe_nat = tdp / ("out_native.exe" if sys.platform == "win32" else "out_native")
-            r = run_text([str(exe), "build", "--backend=native", str(src_path), "-o", str(exe_nat)])
-            assert r.returncode == 0, f"Native build failed on {src_path.name}:\n{r.stderr}"
-            onat = run_text([str(exe_nat)])
-            assert onat.returncode == 0 and onat.stdout.strip() == expected_out, (
-                f"Native mismatch: {onat.stdout!r} != {expected_out!r}"
-            )
+        suffix = ".exe" if sys.platform == "win32" else ""
+        for i, (label, flags) in enumerate(configs):
+            binary = Path(td) / f"out_{i}{suffix}"
+            cmd = [str(exe), "build", *flags, str(src_path), "-o", str(binary)]
+            if label == "native":
+                print(f"  [BUILD] {subprocess.list2cmdline(cmd)}")
+            build = run_text(cmd)
+            assert build.returncode == 0, f"{src_path.name} {label} build failed: {build.stderr}"
+            compare(label, run_text([str(binary)]))
+    print(f"  [PASS] {src_path.name} exited 0, output matched: {', '.join(passed)}")
 
 
 def main():
@@ -179,9 +175,9 @@ fn main() {
         rle_c = tdp / "rle_twin.c"
         assert run_text([str(exe), "-o", str(rle_c), str(rle_k)]).returncode == 0
         assert "k_abort(K_E_ASSERT" not in rle_c.read_text(encoding="utf-8"), "prove() must emit zero runtime checks"
-        # Differential execution across ALL 5 backends (JIT, C-O0, C-O2, C-O2 no-restrict, Native ARM64)
+        # Differential execution on supported backends
         verify_multi_backend(exe, rle_k, "1\n8\n41", check_native=True)
-        print("  [E2E PASS] Twin RLE codec (abortfree + prove + 5 backends identical)")
+        print("  [E2E PASS] Twin RLE codec (abortfree + prove)")
 
         # ---- E2E 2: Negative soundness tests for `prove()` and `abortfree` ----
         neg_cases = [
@@ -415,24 +411,7 @@ fn main() {
         v2_k = tdp / "v2_contracts.k"
         v2_k.write_text(v2_src, encoding="utf-8")
         want_v2 = "10 30 40"
-        # Test across all 5 backends: JIT, C -O0 (tests out-of-line ensures!), C -O2, C -O2 --no-restrict, Native ARM64
-        r_v2_jit = run_text([str(exe), "run", str(v2_k)])
-        assert r_v2_jit.returncode == 0 and r_v2_jit.stdout.strip() == want_v2, f"V2 JIT failed: {r_v2_jit.stdout} {r_v2_jit.stderr}"
-
-        for label, extra in [("C -O0", ["-O0"]), ("C -O2", ["-O2"]), ("C -O2 --no-restrict", ["-O2", "--no-restrict"])]:
-            out_bin = tdp / f"v2_{label.replace(' ', '_').replace('-', '')}"
-            rb = run_text([str(exe), "build", *extra, str(v2_k), "-o", str(out_bin)])
-            assert rb.returncode == 0, f"V2 {label} build failed:\n{rb.stderr}"
-            rr = run_text([str(out_bin)])
-            assert rr.returncode == 0 and rr.stdout.strip() == want_v2, f"V2 {label} run mismatch: {rr.stdout!r}"
-
-        if ((platform.system() == "Darwin" and platform.machine().lower() in ("arm64", "aarch64")) or
-            (platform.system() in ("Linux", "Windows") and platform.machine().lower() in ("x86_64", "amd64"))):
-            out_nat = tdp / ("v2_native.exe" if sys.platform == "win32" else "v2_native")
-            rb = run_text([str(exe), "build", "--backend=native", str(v2_k), "-o", str(out_nat)])
-            assert rb.returncode == 0, f"V2 native build failed:\n{rb.stderr}"
-            rr = run_text([str(out_nat)])
-            assert rr.returncode == 0 and rr.stdout.strip() == want_v2, f"V2 native run mismatch: {rr.stdout!r}"
+        verify_multi_backend(exe, v2_k, want_v2)
 
         # Verify zero runtime assert checks emitted in C -O2 when all requires are proved!
         v2_c = tdp / "v2_contracts.c"
@@ -512,7 +491,7 @@ fn main() {
         assert r_fmt.returncode == 0 and "requires hi_nonneg:" in r_fmt.stdout and "ensures non_neg:" in r_fmt.stdout, (
             f"k format failed on V2 contracts: rc={r_fmt.returncode} err={r_fmt.stderr}"
         )
-        print("  [E2E PASS] V2 contracts (requires/ensures/out-of-line/default abortfree/may_abort/format) verified across all backends")
+        print("  [E2E PASS] V2 contracts (requires/ensures/out-of-line/default abortfree/may_abort/format) verified")
 
         # 7. V4.1 Octagon / Sum-Diff + Houdini Inductive Invariants & V4.2 `struct invariant`
         v4_src = """
@@ -581,23 +560,7 @@ fn main() {
         v4_k.write_text(v4_src, encoding="utf-8")
         want_v4 = "3 -1 36 23 20"
 
-        r_v4_jit = run_text([str(exe), "run", str(v4_k)])
-        assert r_v4_jit.returncode == 0 and r_v4_jit.stdout.strip() == want_v4, f"V4 JIT failed: {r_v4_jit.stdout} {r_v4_jit.stderr}"
-
-        for label, extra in [("C -O0", ["-O0"]), ("C -O2", ["-O2"]), ("C -O2 --no-restrict", ["-O2", "--no-restrict"])]:
-            out_bin = tdp / f"v4_{label.replace(' ', '_').replace('-', '')}"
-            rb = run_text([str(exe), "build", *extra, str(v4_k), "-o", str(out_bin)])
-            assert rb.returncode == 0, f"V4 {label} build failed:\n{rb.stderr}"
-            rr = run_text([str(out_bin)])
-            assert rr.returncode == 0 and rr.stdout.strip() == want_v4, f"V4 {label} run mismatch: {rr.stdout!r}"
-
-        if ((platform.system() == "Darwin" and platform.machine().lower() in ("arm64", "aarch64")) or
-            (platform.system() in ("Linux", "Windows") and platform.machine().lower() in ("x86_64", "amd64"))):
-            out_nat = tdp / ("v4_native.exe" if sys.platform == "win32" else "v4_native")
-            rb = run_text([str(exe), "build", "--backend=native", str(v4_k), "-o", str(out_nat)])
-            assert rb.returncode == 0, f"V4 native build failed:\n{rb.stderr}"
-            rr = run_text([str(out_nat)])
-            assert rr.returncode == 0 and rr.stdout.strip() == want_v4, f"V4 native run mismatch: {rr.stdout!r}"
+        verify_multi_backend(exe, v4_k, want_v4)
 
         r_v4_cl = run_text([str(exe), "claims", "--json", str(v4_k)])
         assert r_v4_cl.returncode == 0, f"V4 claims failed: {r_v4_cl.stderr}"
@@ -628,7 +591,7 @@ fn main() {
         assert r_v4_fmt.returncode == 0 and "invariant ordered:" in r_v4_fmt.stdout, (
             f"k format failed on V4 struct invariant: rc={r_v4_fmt.returncode} err={r_v4_fmt.stderr}"
         )
-        print("  [E2E PASS] V4.1 (Octagon/BceSum + Houdini bsearch) & V4.2 (struct invariant) verified across all backends + 7 negative tests")
+        print("  [E2E PASS] V4.1 (Octagon/BceSum + Houdini bsearch) & V4.2 (struct invariant) verified + 7 negative tests")
 
         # 8. V3 `total fn` + `decreases` termination + C `__attribute__((const/pure))`
         v3_src = """
@@ -672,23 +635,7 @@ fn main() {
         v3_k.write_text(v3_src, encoding="utf-8")
         want_v3 = "720 25 3"
 
-        r_v3_jit = run_text([str(exe), "run", str(v3_k)])
-        assert r_v3_jit.returncode == 0 and r_v3_jit.stdout.strip() == want_v3, f"V3 JIT failed: {r_v3_jit.stdout} {r_v3_jit.stderr}"
-
-        for label, extra in [("C -O0", ["-O0"]), ("C -O2", ["-O2"]), ("C -O2 --no-restrict", ["-O2", "--no-restrict"])]:
-            out_bin = tdp / f"v3_{label.replace(' ', '_').replace('-', '')}"
-            rb = run_text([str(exe), "build", *extra, str(v3_k), "-o", str(out_bin)])
-            assert rb.returncode == 0, f"V3 {label} build failed:\n{rb.stderr}"
-            rr = run_text([str(out_bin)])
-            assert rr.returncode == 0 and rr.stdout.strip() == want_v3, f"V3 {label} run mismatch: {rr.stdout!r}"
-
-        if ((platform.system() == "Darwin" and platform.machine().lower() in ("arm64", "aarch64")) or
-            (platform.system() in ("Linux", "Windows") and platform.machine().lower() in ("x86_64", "amd64"))):
-            out_nat = tdp / ("v3_native.exe" if sys.platform == "win32" else "v3_native")
-            rb = run_text([str(exe), "build", "--backend=native", str(v3_k), "-o", str(out_nat)])
-            assert rb.returncode == 0, f"V3 native build failed:\n{rb.stderr}"
-            rr = run_text([str(out_nat)])
-            assert rr.returncode == 0 and rr.stdout.strip() == want_v3, f"V3 native run mismatch: {rr.stdout!r}"
+        verify_multi_backend(exe, v3_k, want_v3)
 
         # Verify K_ATTR_CONST (for fact) and K_ATTR_PURE (for sum_slice) emitted in C -O0!
         v3_c = tdp / "v3_total.c"
@@ -728,7 +675,7 @@ fn main() {
         assert r_v3_fmt.returncode == 0 and "decreases hi - lo" in r_v3_fmt.stdout and "decreases n" in r_v3_fmt.stdout, (
             f"k format failed on V3 total/decreases: rc={r_v3_fmt.returncode} err={r_v3_fmt.stderr}"
         )
-        print("  [E2E PASS] V3 total/decreases + K_ATTR_CONST/K_ATTR_PURE + 6 negative tests verified across all backends")
+        print("  [E2E PASS] V3 total/decreases + K_ATTR_CONST/K_ATTR_PURE + 6 negative tests verified")
 
         # 9. V5 `k verify` (Optional Platinum SMT-LIB2 / Z3 layer + counterexamples + tiered certificates)
         v5_ok_src = """
@@ -3798,7 +3745,7 @@ fn main() {}
             encoding="utf-8",
         )
         verify_multi_backend(exe, nat_src, "1\n1\n1\n1", check_native=True)
-        print("  [E2E PASS] v1.3 Track 6 native backend (enum ==, nested struct ==, fixed root struct) verified across all 5 backends")
+        print("  [E2E PASS] v1.3 Track 6 native backend (enum ==, nested struct ==, fixed root struct) verified")
 
     # 37. v1.4 Track 6: Native backend parity for payload enum ==, composite slice ==, errdefer+fails,
     #     AND cross-compiling Linux ARM64 ELF64 PIE (`--target aarch64-unknown-linux-gnu`)!
@@ -3846,7 +3793,7 @@ fn main() {}
         assert b"/lib/ld-linux-aarch64.so.1\x00" in raw_elf, "missing AArch64 dynamic linker"
         print("  [E2E PASS] v1.4 Track 6 native backend (payload enum ==, composite slice ==, errdefer+fails, Linux ARM64 ELF64) verified")
 
-    # 38. v1.5 Track 5 + Track 6: `readonly` struct/field + byte-slice `match` across all 5 backends (including native!)
+    # 38. v1.5 Track 5 + Track 6: `readonly` struct/field + byte-slice `match` on supported backends
     with tempfile.TemporaryDirectory(prefix="klang_v15_nat_") as td_v15:
         v15_src = Path(td_v15) / "v15_slice_match_readonly.k"
         v15_src.write_text(
@@ -3873,9 +3820,9 @@ fn main() {}
             encoding="utf-8",
         )
         verify_multi_backend(exe, v15_src, "1\n1", check_native=True)
-        print("  [E2E PASS] v1.5 Track 5+6 (readonly struct + checkfree byte-slice match) verified across all 5 backends")
+        print("  [E2E PASS] v1.5 Track 5+6 (readonly struct + checkfree byte-slice match) verified")
 
-    # 39. v1.6 Vibe-Native K: match guards & inclusive `..=` ranges + @derive(Default) (5 backends) + f"..." interpolation
+    # 39. v1.6 Vibe-Native K: match guards & inclusive `..=` ranges + @derive(Default) + f"..." interpolation
     with tempfile.TemporaryDirectory(prefix="klang_v16_nat_") as td_v16:
         v16_nat = Path(td_v16) / "v16_match_guards_default.k"
         v16_nat.write_text(
@@ -3924,9 +3871,9 @@ fn main() {}
             encoding="utf-8",
         )
         verify_multi_backend(exe, v16_fstr, "hi K {v=42} -7 9 true 2.5", check_native=True)
-        print("  [E2E PASS] v1.6 (match guards/..= + @derive(Default) + f-string interpolation across all 5 backends) verified")
+        print("  [E2E PASS] v1.6 (match guards/..= + @derive(Default) + f-string interpolation) verified")
 
-    # 40. Native backend parity: format(), resize(), pop_n(), and print() of arrays, structs & enums across all 5 backends
+    # 40. Native backend parity: format(), resize(), pop_n(), and print() of arrays, structs & enums
     with tempfile.TemporaryDirectory(prefix="klang_nat_parity_") as td_np:
         np_src = Path(td_np) / "native_parity.k"
         np_src.write_text(
@@ -3963,7 +3910,7 @@ fn main() {}
             "Pt { 3, 4 } Shape.Unit Circle { 5 } Rect { 2, 6 }",
             check_native=True,
         )
-        print("  [E2E PASS] Native backend parity (format, resize, pop_n, array/struct/enum print across all 5 backends) verified")
+        print("  [E2E PASS] Native backend parity (format, resize, pop_n, array/struct/enum print) verified")
 
     # 41. Native backend Wave 2 parity: elementwise struct ops, positional struct/variant inits, nested quoted print,
     #     .== / index_of / bytes_of, function-value F(...) calls, enum multi-dispatch, bit/math intrinsics & relref fail-closed
@@ -4023,7 +3970,7 @@ fn main() {}
         r_rel = subprocess.run([str(exe), "build", "--backend=native", str(rel_src), "-o", str(Path(td_nw2) / "rel_out")],
                                capture_output=True, text=True, encoding="utf-8", errors="replace")
         assert r_rel.returncode != 0 and "relative references" in (r_rel.stdout + r_rel.stderr), (r_rel.returncode, r_rel.stdout, r_rel.stderr)
-        print("  [E2E PASS] Native backend Wave 2 (struct arith, positional init, quoted print, .==/index_of/bytes_of, F-calls, enum dispatch, bit/math intrinsics & relref guard) verified across all 5 backends")
+        print("  [E2E PASS] Native backend Wave 2 (struct arith, positional init, quoted print, .==/index_of/bytes_of, F-calls, enum dispatch, bit/math intrinsics & relref guard) verified")
 
     # 42. Sprint 4 closure: (a) verifier cast soundness & contract-spec cast typing, (b) builtin signed/negative div/mod parity,
     #     (c) par-for non-lossless cast race guard, (d) native backend custom format() hook in print/format/str & 08_bignum parity
@@ -4112,7 +4059,7 @@ fn main() {}
         r_pfr = subprocess.run([str(exe), "check", str(pf_race)], capture_output=True, text=True, encoding="utf-8", errors="replace", env=env_s4)
         assert r_pfr.returncode != 0, f"expected par for wrapping cast race rejection:\n{r_pfr.stdout}\n{r_pfr.stderr}"
 
-        # 42d. Native backend Wave 3: custom format(out, val) hooks in print(), format(), str() across all 5 backends
+        # 42d. Native backend Wave 3: custom format(out, val) hooks in print(), format(), str()
         cfmt_src = td4 / "custom_fmt_wave3.k"
         cfmt_src.write_text(
             "struct Pair { a: i64, b: i64 }\n"
