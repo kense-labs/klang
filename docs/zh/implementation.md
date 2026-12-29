@@ -1765,7 +1765,7 @@ struct Prov : Roots {
 <a id="6-code-generation-representation"></a>
 ## 6. 代码生成：数据表示
 
-`CodeGen`（`codegen.h`）生成单个 C 文件。运行时（`src/runtime/`）嵌入在编译器中（`runtime_inline.h`，由 `--gen-runtime-header` 重新生成），驱动将文件组装在代码生成所产生的内容外围（§7 说明了运行时的哪些部分放在何处）。数据表示遵循附录 C，各项取舍记录在附录 E 中。以下各节描述这些数据表示及其实现。
+`CodeGen`（`codegen.h`）生成单个 C 文件。CMake 生成 `runtime_inline_c.inc`，将运行时（`src/runtime/`）嵌入 C11 宿主。`--gen-runtime-header` 命令单独维护旧版 C++ 导出文件 `src/runtime_inline.h`。驱动将文件组装在代码生成所产生的内容外围（§7 说明了运行时的哪些部分放在何处）。数据表示遵循附录 C，各项取舍记录在附录 E 中。以下各节描述这些数据表示及其实现。
 
 <a id="61-values"></a>
 ### 6.1 值

@@ -634,7 +634,7 @@ cc = "clang";
 | `--bce-test` | 验证源码中的 `// bce:elide` 与 `// bce:keep` 注解。 |
 | `--unsafe-no-rf-check` | 省去可能穿透 `return ... from` 的调用之后的检查。该选项不保证内存安全，仅用于测量这些检查的性能开销。 |
 | `--no-copy-elision` | 对大于 256 字节的定长结构体的每个参数和返回值都执行拷贝，而不像通常那样在生成的 C 代码中共享调用方的存储空间。程序在两种方式下的输出应当一致；测试套件会比对二者的结果。 |
-| `--gen-runtime-header` | 从 `src/runtime/` 重新生成 `src/runtime_inline.h`（若未找到该目录，可通过 `K_RUNTIME` 指定）。 |
+| `--gen-runtime-header` | 从 `src/runtime/` 重新生成旧版 C++ 导出文件 `src/runtime_inline.h`（可通过 `K_RUNTIME` 指定源目录）。C11 宿主使用的 `runtime_inline_c.inc` 由 CMake 单独生成。 |
 | `--compile-shader file` | 在不构建外围程序的情况下打印着色器（shader）的编译结果；配合 `--shader-source msl` 或 `hlsl` 还会一并打印对应着色器源码。 |
 
 `k format --verify file.k|dir...` 会在内存中格式化每个文件而不写入磁盘。它像正常格式化那样检查结果，并验证再次格式化不会产生任何改动，同时跳过无法解析的文件。在环境中设置 `K_ROUNDS` 会使类型检查器追踪是什么导致递归循环的轮次持续进行。

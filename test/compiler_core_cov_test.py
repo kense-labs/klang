@@ -2458,15 +2458,18 @@ fn main() {
     if r.returncode == 0:
         failures.append("[FAIL] cli:jit_undef: expected failure for undefined extern under --cc tcc")
 
-    # 9. --gen-runtime-header inside an isolated copy of src/runtime (src/main.cpp L214-243)
+    # 9. Verify the tracked legacy export in isolation, preserving source bytes.
     rt_sandbox = td / "rt_sandbox"
     rt_dir = rt_sandbox / "src" / "runtime"
     rt_dir.mkdir(parents=True)
     for src_f in (REPO_ROOT / "src" / "runtime").glob("*.h"):
-        (rt_dir / src_f.name).write_text(src_f.read_text(encoding="utf-8"), encoding="utf-8")
+        shutil.copyfile(src_f, rt_dir / src_f.name)
     r_gen = run_cmd([K_EXE, "--gen-runtime-header"], cwd=rt_sandbox, env={"K_RUNTIME": str(rt_dir)})
-    if r_gen.returncode != 0 or not (rt_sandbox / "src" / "runtime_inline.h").exists():
+    exported = rt_sandbox / "src" / "runtime_inline.h"
+    if r_gen.returncode != 0 or not exported.exists():
         failures.append(f"[FAIL] cli:gen_runtime_header: rc={r_gen.returncode} err={r_gen.stderr[:300]}")
+    elif exported.read_bytes() != (REPO_ROOT / "src" / "runtime_inline.h").read_bytes():
+        failures.append("[FAIL] stale src/runtime_inline.h: regenerate with k --gen-runtime-header")
 
     # 10. --multi-test with % placeholder in -o (src/main.cpp L1722-1727)
     mt_k = td / "mt_one.k"

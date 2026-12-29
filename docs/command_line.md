@@ -907,7 +907,7 @@ These look into what the compiler does, and serve its test suite
 | `--bce-test` | Verify the `// bce:elide` and `// bce:keep` annotations in the source. |
 | `--unsafe-no-rf-check` | Leave out the checks after calls that a `return ... from` can pass through. This is unsound, and is only for measuring what they cost. |
 | `--no-copy-elision` | Copy every argument and result of a fixed struct over 256 bytes, where the generated C would otherwise share the caller's storage. A program prints the same either way; the test suite compares the two. |
-| `--gen-runtime-header` | Regenerate `src/runtime_inline.h` from `src/runtime/` (`K_RUNTIME` names that directory if it is not found). |
+| `--gen-runtime-header` | Regenerate the legacy C++ export `src/runtime_inline.h` from `src/runtime/` (override with `K_RUNTIME`). CMake generates `runtime_inline_c.inc` for the C11 host separately. |
 | `--compile-shader file` | Print what a shader compiles to, without a program around it; `--shader-source msl` or `hlsl` prints that source as well. |
 
 `k format --verify file.k|dir...` formats each file in memory and
