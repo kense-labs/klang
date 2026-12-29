@@ -253,7 +253,7 @@ For an out-of-the-box desktop IDE experience with K (`.k`) and KCL (`.kcl`), dow
 
 ## Build from source
 
-The default core and optional Cordis extension require CMake 3.27+, a C11 compiler and Git. Tests use Python 3. Building `physics` or `all` requires C17 for Box3D and its wrapper. These builds use the C library only, without requiring a C++ compiler. Linux X11 builds of the graphics package need the SDL dependencies, including XTest (`libxtst-dev` on Ubuntu). See the [CI package list](.github/workflows/ci.yml).
+The default core and optional Cordis extension require CMake 3.27+, a C11 compiler and Git. Tests use Python 3. Building `physics` or `all` requires C17 for Box3D and its wrapper. These builds use the C library only, without requiring a C++ compiler. Linux X11 builds of the graphics package need the SDL dependencies, including XTest (`libxtst-dev` on Ubuntu). See the [CI package list](https://github.com/kense-labs/klang/blob/main/.github/workflows/ci.yml).
 
 Run from the repository root:
 

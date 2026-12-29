@@ -256,7 +256,7 @@ macOS arm64 与 Linux x64/arm64 均提供可复现的 `core` 核心压缩包（�
 <a id="build-from-source"></a>
 ## 从源码构建
 
-默认核心与可选 Cordis 扩展需要 CMake 3.27+、C11 编译器和 Git，测试使用 Python 3。选择 `physics` 或 `all` 时，Box3D 及其封装需要 C17。以上配置仅构建所需的 C 库，无需 C++ 编译器。Linux X11 图形构建还需要 SDL 的依赖，包括 XTest（Ubuntu 的 `libxtst-dev`），详见 [CI 依赖清单](.github/workflows/ci.yml)。
+默认核心与可选 Cordis 扩展需要 CMake 3.27+、C11 编译器和 Git，测试使用 Python 3。选择 `physics` 或 `all` 时，Box3D 及其封装需要 C17。以上配置仅构建所需的 C 库，无需 C++ 编译器。Linux X11 图形构建还需要 SDL 的依赖，包括 XTest（Ubuntu 的 `libxtst-dev`），详见 [CI 依赖清单](https://github.com/kense-labs/klang/blob/main/.github/workflows/ci.yml)。
 
 在仓库根目录执行以下命令
 
