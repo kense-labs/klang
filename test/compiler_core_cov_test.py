@@ -6,6 +6,7 @@ resolve/typecheck/ownership/pure/bce/async/decorators/codegen, shader validation
 and CLI driver options in parallel with strict assertions on exit codes and outputs.
 """
 import concurrent.futures
+import json
 import os
 import shutil
 import subprocess
@@ -2250,6 +2251,20 @@ def run_error_case(td, idx, name, code, expect, extra_args):
     return None
 
 
+def check_declaration_diagnostics(td):
+    failures = []
+    for name, line, col in (("extern_names_export", 5, 1),
+                            ("zero_size_variant_literal_argument", 8, 10)):
+        file = REPO_ROOT / "test/errors_tc" / (name + ".k")
+        result = run_cmd([K_EXE, "check", "--diagnostics", "json", str(file)], cwd=td)
+        errors = [d for d in json.loads(result.stdout) if d["severity"] == "error"]
+        if (result.returncode != 1 or len(errors) != 1 or
+                (errors[0]["line"], errors[0]["col"]) != (line, col) or
+                not any("in fn main()" in rel["message"] for rel in errors[0].get("related", []))):
+            failures.append(f"[FAIL] {name}: expected one contextual declaration error, got {errors!r}")
+    return failures
+
+
 def run_ok_case(td, idx, name, code, expect_out):
     kfile = td / f"ok_{idx}_{name}.k"
     kfile.write_text(code, encoding="utf-8")
@@ -2719,6 +2734,7 @@ def main():
                 if err:
                     failures.append(err)
             failures.extend(cli_fut.result())
+        failures.extend(check_declaration_diagnostics(td))
 
         if failures:
             for msg in failures:
@@ -2726,7 +2742,7 @@ def main():
             print(f"compiler_core_cov_test FAILED ({len(failures)} failures)", file=sys.stderr)
             return 1
 
-        total = len(ERROR_CASES) + len(RUN_CASES) + 27
+        total = len(ERROR_CASES) + len(RUN_CASES) + 29
         print(f"compiler_core_cov_test ok ({total} cases)")
         return 0
 

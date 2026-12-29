@@ -23957,6 +23957,36 @@ fn tc_root_finish(cp: TcRootCp) -> bool {
     return false;
 }
 
+// Recovery may check a declaration again after its instantiation failed.
+// Prefer the earlier diagnostic with the call chain. Do this after checking
+// the declaration so a fix can still be attached to its own diagnostic.
+fn tc_drop_repeated_decl_errors(start: i64) {
+    if start == 0 || start == g_ast_diags.len { return; }
+    var dst = start;
+    var i = start;
+    while i < g_ast_diags.len {
+        let d = g_ast_diags[i];
+        var repeat = false;
+        if !d.is_warn && d.rel_len == 0 && d.fix_len == 0 && d.line != 0 {
+            for j in start {
+                let prev = g_ast_diags[j];
+                if !prev.is_warn && prev.rel_len > 0 && prev.fileidx == d.fileidx &&
+                    prev.line == d.line && prev.col == d.col && prev.end_line == d.end_line &&
+                    prev.end_col == d.end_col && ast_span_eq(prev.msg, d.msg) {
+                    repeat = true;
+                    break;
+                }
+            }
+        }
+        if !repeat {
+            if dst != i { g_ast_diags[dst] = d; }
+            dst += 1;
+        }
+        i += 1;
+    }
+    g_ast_diags.pop_n(g_ast_diags.len - dst);
+}
+
 fn comp_typecheck_program(library: bool = false, nomain: bool = false) -> i64 {
     if !g_tc_lsp_mode && ast_error_count() > 0 { return ast_error_count(); }
     tc_reset();
@@ -24194,6 +24224,7 @@ fn comp_typecheck_program(library: bool = false, nomain: bool = false) -> i64 {
     }
 
     // 3. Check all unreached concrete top-level functions (`CheckUnreached`, `src/typecheck.h:3292-3295`)
+    let decl_diag_start = g_ast_diags.len;
     let fn_lim = g_ast_fns.len;
     fi = 0;
     while fi < fn_lim {
@@ -24215,6 +24246,7 @@ fn comp_typecheck_program(library: bool = false, nomain: bool = false) -> i64 {
         }
         fi += 1;
     }
+    tc_drop_repeated_decl_errors(decl_diag_start);
     let cp_dr = tc_root_mark();
     tc_check_decorator_results();
     let _ = tc_root_finish(cp_dr);

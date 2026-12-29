@@ -148158,7 +148158,7 @@ K_SHARD_FN void cap_check_node_g(k_u32 nid_g, AstSpan_g caller_qname_g, k_u32 av
                 t19 = nid_g;
                 t20 = caller_qname_g;
                 t21.data = ((uint8_t *)k_str2306); t21.len = 20;
-                cap_report_missing_g_1628(t19, t20, t21.data, t21.len, 512, avail_g, k_sp + 0);
+                cap_report_missing_g_1629(t19, t20, t21.data, t21.len, 512, avail_g, k_sp + 0);
                 return;
             }
         }
@@ -148174,7 +148174,7 @@ K_SHARD_FN void cap_check_node_g(k_u32 nid_g, AstSpan_g caller_qname_g, k_u32 av
                 t26 = caller_qname_g;
                 t27 = (k_i64)(n_g.a_g);
                 t28 = ast_str_g((*(AstNode_g *)(((K_GL->g_ast_nodes_g.base) + K_IDX((int64_t)(t27), (K_GL->g_ast_nodes_g.len), k_file14, 2091) * 56))).text_g);
-                cap_report_missing_g_1628(t25, t26, t28.data, t28.len, breq_g, avail_g, k_sp + 0);
+                cap_report_missing_g_1629(t25, t26, t28.data, t28.len, breq_g, avail_g, k_sp + 0);
                 return;
             }
         } else {
@@ -148204,7 +148204,7 @@ K_SHARD_FN void cap_check_node_g(k_u32 nid_g, AstSpan_g caller_qname_g, k_u32 av
                     t35 = nid_g;
                     t36 = caller_qname_g;
                     t37 = ast_str_g(csf_g.qname_g);
-                    cap_report_missing_g_1628(t35, t36, t37.data, t37.len, creq_g, avail_g, k_sp + 0);
+                    cap_report_missing_g_1629(t35, t36, t37.data, t37.len, creq_g, avail_g, k_sp + 0);
                     return;
                 }
             }
@@ -148382,7 +148382,7 @@ K_SHARD_FN void cap_check_node_g(k_u32 nid_g, AstSpan_g caller_qname_g, k_u32 av
     return;
 }
 
-K_SHARD_FN void cap_report_missing_g_1628(k_u32 nid_g, AstSpan_g caller_qname_g, void *callee_name_g_data, int64_t callee_name_g_len, k_u32 req_g, k_u32 avail_g, int64_t k_sp) {
+K_SHARD_FN void cap_report_missing_g_1629(k_u32 nid_g, AstSpan_g caller_qname_g, void *callee_name_g_data, int64_t callee_name_g_len, k_u32 req_g, k_u32 avail_g, int64_t k_sp) {
     sl_u8 callee_name_g; callee_name_g.data = callee_name_g_data; callee_name_g.len = callee_name_g_len;
     k_u32 miss_g;
     k_u32 t0;
@@ -152582,7 +152582,7 @@ K_SHARD_FN void rf_visit_call_g(k_u32 nid_g, uint8_t move_result_g, int64_t k_sp
             int64_t t119 = 0;
             int64_t t120 = 0;
             t121.data = (k_u32 *)(t117) + t119; t121.len = t120 - t119;
-            t122 = tc_precise_task_slots_g_1670(task_n_g, t116.data, t116.len, t121.data, t121.len, 4294967295LL, 0, 0, &sl_len_g, k_sp + 0);
+            t122 = tc_precise_task_slots_g_1671(task_n_g, t116.data, t116.len, t121.data, t121.len, 4294967295LL, 0, 0, &sl_len_g, k_sp + 0);
             sl_off_g = t122;
             if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_tl_rf_owners_g.len)))) > (k_i64)(obase_g))) {
                 t123 = k_sub_i64((k_i64)(((K_GL->g_tl_rf_owners_g.len))), obase_g, k_file14, 857);
@@ -152681,7 +152681,7 @@ K_SHARD_FN void rf_visit_call_g(k_u32 nid_g, uint8_t move_result_g, int64_t k_sp
             int64_t t158 = 0;
             int64_t t159 = 0;
             t160.data = (k_u32 *)(t156) + t158; t160.len = t159 - t158;
-            t161 = tc_precise_task_slots_g_1670(task_n_g_2, t155.data, t155.len, t160.data, t160.len, 4294967295LL, 0, 0, &sl_len_g_2, k_sp + 0);
+            t161 = tc_precise_task_slots_g_1671(task_n_g_2, t155.data, t155.len, t160.data, t160.len, 4294967295LL, 0, 0, &sl_len_g_2, k_sp + 0);
             sl_off_g_2 = t161;
             if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_tl_rf_owners_g.len)))) > (k_i64)(obase_g_2))) {
                 uint8_t *t296 = (&K_GL->k_gstk_g_tl_rf_owners_g)->top;
@@ -153818,7 +153818,7 @@ K_SHARD_FN k_i32 tl_global_task_referents_g(k_u32 holder_g, int64_t k_sp) {
     return t92;
 }
 
-K_SHARD_FN k_u32 tc_precise_task_slots_g_1670(k_u32 ctor_nid_g, void *owners_g_data, int64_t owners_g_len, void *whole_loans_g_data, int64_t whole_loans_g_len, k_u32 site_nid_g, k_i64 saved_base_g, k_i64 saved_len_g, k_u32 *k_r1, int64_t k_sp) {
+K_SHARD_FN k_u32 tc_precise_task_slots_g_1671(k_u32 ctor_nid_g, void *owners_g_data, int64_t owners_g_len, void *whole_loans_g_data, int64_t whole_loans_g_len, k_u32 site_nid_g, k_i64 saved_base_g, k_i64 saved_len_g, k_u32 *k_r1, int64_t k_sp) {
     sl_u32 owners_g; owners_g.data = owners_g_data; owners_g.len = owners_g_len;
     sl_u32 whole_loans_g; whole_loans_g.data = whole_loans_g_data; whole_loans_g.len = whole_loans_g_len;
     k_i64 arr_base_g;
@@ -156538,7 +156538,7 @@ K_SHARD_FN void tl_check_spec_g(k_u32 spec_id_g, int64_t k_sp) {
                         K_GL->g_tl_work_g.len = t340;
                         (&K_GL->k_gstk_g_tl_loans_g)->top = t341;
                         K_GL->g_tl_loans_g.len = t342;
-                        tl_keep_borrow_owner_g_1705(t43, t44, t45, t46, t48.data, t48.len, t49.data, t49.len, &live_h_g, k_sp + 0);
+                        tl_keep_borrow_owner_g_1706(t43, t44, t45, t46, t48.data, t48.len, t49.data, t49.len, &live_h_g, k_sp + 0);
                         t339 = (&K_GL->k_gstk_g_tl_work_g)->top;
                         t340 = K_GL->g_tl_work_g.len;
                         t341 = (&K_GL->k_gstk_g_tl_loans_g)->top;
@@ -156620,7 +156620,7 @@ K_SHARD_FN void tl_check_spec_g(k_u32 spec_id_g, int64_t k_sp) {
                         K_GL->g_tl_work_g.len = t340;
                         (&K_GL->k_gstk_g_tl_loans_g)->top = t341;
                         K_GL->g_tl_loans_g.len = t342;
-                        tl_keep_borrow_owner_g_1705(t69, t70, t71, t72, t74.data, t74.len, t75.data, t75.len, &live_h_g, k_sp + 0);
+                        tl_keep_borrow_owner_g_1706(t69, t70, t71, t72, t74.data, t74.len, t75.data, t75.len, &live_h_g, k_sp + 0);
                         t339 = (&K_GL->k_gstk_g_tl_work_g)->top;
                         t340 = K_GL->g_tl_work_g.len;
                         t341 = (&K_GL->k_gstk_g_tl_loans_g)->top;
@@ -157013,7 +157013,7 @@ K_SHARD_FN void tl_check_spec_g(k_u32 spec_id_g, int64_t k_sp) {
                 K_GL->g_tl_work_g.len = t340;
                 (&K_GL->k_gstk_g_tl_loans_g)->top = t341;
                 K_GL->g_tl_loans_g.len = t342;
-                tl_keep_borrow_owner_g_1705(t172, t173, t175, t176, t177.data, t177.len, t178.data, t178.len, &live_h_g, k_sp + 0);
+                tl_keep_borrow_owner_g_1706(t172, t173, t175, t176, t177.data, t177.len, t178.data, t178.len, &live_h_g, k_sp + 0);
                 t339 = (&K_GL->k_gstk_g_tl_work_g)->top;
                 t340 = K_GL->g_tl_work_g.len;
                 t341 = (&K_GL->k_gstk_g_tl_loans_g)->top;
@@ -157100,7 +157100,7 @@ K_SHARD_FN void tl_check_spec_g(k_u32 spec_id_g, int64_t k_sp) {
             t209.data = (k_u32 *)(t205) + t207; t209.len = t208 - t207;
             (&K_GL->k_gstk_g_tl_saved_g)->top = t345;
             K_GL->g_tl_saved_g.len = t346;
-            t210 = tc_precise_task_slots_g_1670(ch_n_g, t204.data, t204.len, t209.data, t209.len, su_g.call_nid_g, saved_base_g, k_sub_i64((k_i64)(((t346))), saved_base_g, k_file20, 2179), &sl_len_g, k_sp + 0);
+            t210 = tc_precise_task_slots_g_1671(ch_n_g, t204.data, t204.len, t209.data, t209.len, su_g.call_nid_g, saved_base_g, k_sub_i64((k_i64)(((t346))), saved_base_g, k_file20, 2179), &sl_len_g, k_sp + 0);
             t345 = (&K_GL->k_gstk_g_tl_saved_g)->top;
             t346 = K_GL->g_tl_saved_g.len;
             sl_off_g = t210;
@@ -162447,7 +162447,7 @@ K_SHARD_FN void tl_solve_g(void) {
     return;
 }
 
-K_SHARD_FN void tl_keep_borrow_owner_g_1705(k_u32 call_nid_g, TcCallInfo_g ci_g, TcRoots_g roots_g, k_u32 ty_g, void *loan_kind_g_data, int64_t loan_kind_g_len, void *loan_name_g_data, int64_t loan_name_g_len, r_u32 live_h_g, int64_t k_sp) {
+K_SHARD_FN void tl_keep_borrow_owner_g_1706(k_u32 call_nid_g, TcCallInfo_g ci_g, TcRoots_g roots_g, k_u32 ty_g, void *loan_kind_g_data, int64_t loan_kind_g_len, void *loan_name_g_data, int64_t loan_name_g_len, r_u32 live_h_g, int64_t k_sp) {
     sl_u8 loan_kind_g; loan_kind_g.data = loan_kind_g_data; loan_kind_g.len = loan_kind_g_len;
     sl_u8 loan_name_g; loan_name_g.data = loan_name_g_data; loan_name_g.len = loan_name_g_len;
     sl_u8 t3;
@@ -164321,7 +164321,7 @@ K_SHARD_FN void tc_check_exemplars_g(int64_t k_sp) {
         if (!((uint8_t)((k_u32)((k_u32)((k_u32)((k_u32)((k_u32)(f_g.flags_g)) & (k_u32)(34176)))) == (k_u32)(0)))) goto L3;
         if (!((uint8_t)((k_u32)((k_u32)((k_u32)((k_u32)((k_u32)(f_g.flags2_g)) & (k_u32)(9)))) == (k_u32)(0)))) goto L3;
         if (!((uint8_t)((k_u32)((k_u32)(f_g.deco_public_g)) == (k_u32)(4294967295LL)))) goto L3;
-        fn_id_g = (k_u32)K_RANGE((int64_t)(fi_g), 0, 4294967295LL, "u32", k_file13, 24300);
+        fn_id_g = (k_u32)K_RANGE((int64_t)(fi_g), 0, 4294967295LL, "u32", k_file13, 24332);
         {
             if ((uint8_t)((k_u32)((k_u32)(fn_id_g)) == (k_u32)(4294967295LL))) goto L6;
             if (!((uint8_t)((k_i64)((k_i64)(fn_id_g)) >= (k_i64)(((K_GL->g_ast_fns_g.len)))))) goto L5;
@@ -164351,7 +164351,7 @@ K_SHARD_FN void tc_check_exemplars_g(int64_t k_sp) {
         }
         L4:;
         {
-            t11 = (k_u32)K_RANGE((int64_t)(fi_g), 0, 4294967295LL, "u32", k_file13, 24301);
+            t11 = (k_u32)K_RANGE((int64_t)(fi_g), 0, 4294967295LL, "u32", k_file13, 24333);
             *(k_u32 *)t45 = t11;
             uint64_t t12 = (uint64_t)(4);
             if (K_UNLIKELY(t12 >= K_STACK_GAP)) k_stack_check_large(t45, t12);
@@ -164359,7 +164359,7 @@ K_SHARD_FN void tc_check_exemplars_g(int64_t k_sp) {
             todo_g.len++;
         }
         L3:;
-        fi_g = k_add_i64(fi_g, 1, k_file13, 24303);
+        fi_g = k_add_i64(fi_g, 1, k_file13, 24335);
     }
     L0:;
     K_STACK(k_sp + 0)->top = t45;
@@ -164367,7 +164367,7 @@ K_SHARD_FN void tc_check_exemplars_g(int64_t k_sp) {
         K_STACK(k_sp + 0)->top = todo_g.base;
         return;
     }
-    ex_base_g = (k_u32)K_RANGE((int64_t)(((K_GL->g_tc_specs_g.len))), 0, 4294967295LL, "u32", k_file13, 24306);
+    ex_base_g = (k_u32)K_RANGE((int64_t)(((K_GL->g_tc_specs_g.len))), 0, 4294967295LL, "u32", k_file13, 24338);
     K_GL->g_tc_exemplar_base_g = ex_base_g;
     uint8_t saved_quiet_g = K_GL->g_tc_quiet_g;
     uint8_t saved_ex_g = K_GL->g_tc_in_exemplar_g;
@@ -164381,7 +164381,7 @@ K_SHARD_FN void tc_check_exemplars_g(int64_t k_sp) {
         if (K_GL->g_tc_cancelled_g) goto L13;
         fn_id_g_2 = (((k_u32 *)((todo_g.base)))[ti_g]);
         t15 = (k_i64)(fn_id_g_2);
-        f_g_3 = (*(AstFn_g *)(((K_GL->g_ast_fns_g.base) + K_IDX((int64_t)(t15), (K_GL->g_ast_fns_g.len), k_file13, 24315) * 233)));
+        f_g_3 = (*(AstFn_g *)(((K_GL->g_ast_fns_g.base) + K_IDX((int64_t)(t15), (K_GL->g_ast_fns_g.len), k_file13, 24347) * 233)));
         from_g = ((K_GL->g_tc_specs_g.len));
         (&K_GL->k_gstk_g_tc_extra_bnds_g)->top = t46;
         K_GL->g_tc_extra_bnds_g.len = t47;
@@ -164393,7 +164393,7 @@ K_SHARD_FN void tc_check_exemplars_g(int64_t k_sp) {
         for (;;) {
             if (!((uint8_t)((k_u32)((k_u32)(gi_g)) < (k_u32)(f_g_3.generics_len_g)))) goto L16;
             t18 = (k_i64)(k_add_u32((k_u32)(f_g_3.generics_off_g), gi_g));
-            gp_g = (*(AstGenericParam_g *)(((K_GL->g_ast_gparams_g.base) + K_IDX((int64_t)(t18), (K_GL->g_ast_gparams_g.len), k_file13, 24321) * 20)));
+            gp_g = (*(AstGenericParam_g *)(((K_GL->g_ast_gparams_g.base) + K_IDX((int64_t)(t18), (K_GL->g_ast_gparams_g.len), k_file13, 24353) * 20)));
             t19.name_g = gp_g.name_g;
             t20 = ast_str_g(gp_g.name_g);
             name_g = t20;
@@ -164456,9 +164456,9 @@ K_SHARD_FN void tc_check_exemplars_g(int64_t k_sp) {
         t47 = K_GL->g_tc_extra_bnds_g.len;
         __g = t31;
         if ((uint8_t)((k_i64)((k_i64)(((t47)))) > (k_i64)(bbase_g))) {
-            t32 = k_sub_i64((k_i64)(((t47))), bbase_g, k_file13, 24327);
+            t32 = k_sub_i64((k_i64)(((t47))), bbase_g, k_file13, 24359);
             int64_t t33 = (t47);
-            if ((uint64_t)(t32) > (uint64_t)t33) k_abort(K_E_POPN, k_file13, 24327);
+            if ((uint64_t)(t32) > (uint64_t)t33) k_abort(K_E_POPN, k_file13, 24359);
             t47 = (int64_t)(t33 - (int64_t)(t32));
             t46 -= (int64_t)(t32) * 12;
         }
@@ -164473,10 +164473,10 @@ K_SHARD_FN void tc_check_exemplars_g(int64_t k_sp) {
         for (;;) {
             if (!((uint8_t)((k_i64)((k_i64)(si_g)) < (k_i64)(((K_GL->g_tc_specs_g.len)))))) goto L35;
             (*(TcFnSpec_g *)(((K_GL->g_tc_specs_g.base) + si_g * 216))).exemplar_fn_g = fn_id_g_2;
-            si_g = k_add_i64(si_g, 1, k_file13, 24332);
+            si_g = k_add_i64(si_g, 1, k_file13, 24364);
         }
         L35:;
-        ti_g = k_add_i64(ti_g, 1, k_file13, 24334);
+        ti_g = k_add_i64(ti_g, 1, k_file13, 24366);
     }
     L13:;
     (&K_GL->k_gstk_g_tc_extra_bnds_g)->top = t46;
@@ -164492,14 +164492,14 @@ K_SHARD_FN void tc_check_exemplars_g(int64_t k_sp) {
         for (;;) {
             if (!((uint8_t)(!((k_u32)((k_u32)(head_g)) == (k_u32)(4294967295LL))))) goto L39;
             t41 = (k_i64)(head_g);
-            nxt_g = (*(TcFnSpec_g *)(((K_GL->g_tc_specs_g.base) + K_IDX((int64_t)(t41), (K_GL->g_tc_specs_g.len), k_file13, 24344) * 216))).next_spec_g;
+            nxt_g = (*(TcFnSpec_g *)(((K_GL->g_tc_specs_g.base) + K_IDX((int64_t)(t41), (K_GL->g_tc_specs_g.len), k_file13, 24376) * 216))).next_spec_g;
             t42 = (k_i64)(head_g);
             if ((uint8_t)((k_u32)((k_u32)((*(TcFnSpec_g *)(((K_GL->g_tc_specs_g.base) + t42 * 216))).exemplar_fn_g)) == (k_u32)(4294967295LL))) {
                 if ((uint8_t)((k_u32)((k_u32)(new_head_g)) == (k_u32)(4294967295LL))) {
                     new_head_g = head_g;
                 } else {
                     t43 = (k_i64)(prev_g);
-                    (*(TcFnSpec_g *)(((K_GL->g_tc_specs_g.base) + K_IDX((int64_t)(t43), (K_GL->g_tc_specs_g.len), k_file13, 24347) * 216))).next_spec_g = head_g;
+                    (*(TcFnSpec_g *)(((K_GL->g_tc_specs_g.base) + K_IDX((int64_t)(t43), (K_GL->g_tc_specs_g.len), k_file13, 24379) * 216))).next_spec_g = head_g;
                 }
                 t44 = (k_i64)(head_g);
                 (*(TcFnSpec_g *)(((K_GL->g_tc_specs_g.base) + t44 * 216))).next_spec_g = 4294967295LL;
@@ -164509,7 +164509,7 @@ K_SHARD_FN void tc_check_exemplars_g(int64_t k_sp) {
         }
         L39:;
         (((k_u32 *)((K_GL->g_tc_fn_specs_g.base)))[ui_g]) = new_head_g;
-        ui_g = k_add_i64(ui_g, 1, k_file13, 24354);
+        ui_g = k_add_i64(ui_g, 1, k_file13, 24386);
     }
     L37:;
     K_STACK(k_sp + 0)->top = todo_g.base;

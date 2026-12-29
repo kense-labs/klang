@@ -33505,7 +33505,7 @@ K_SHARD_FN uint8_t vn_prove_bit_vector_g(k_u32 cond_nid_g, int64_t k_sp) {
         int64_t t11 = 0;
         int64_t t12 = t10;
         t13.data = (k_u64 *)(t9) + t11; t13.len = t12 - t11;
-        uint8_t t14 = vn_eval_bv_concrete_g_2555(cond_nid_g, t8.data, t8.len, t13.data, t13.len, &dom_err_g, &is_b_g, &v_g, &__g, &__g_2);
+        uint8_t t14 = vn_eval_bv_concrete_g_2556(cond_nid_g, t8.data, t8.len, t13.data, t13.len, &dom_err_g, &is_b_g, &v_g, &__g, &__g_2);
         ok_e_g = t14;
         if (dom_err_g) {
             uint8_t t15;
@@ -33597,7 +33597,7 @@ K_SHARD_FN uint8_t vn_prove_bit_vector_g(k_u32 cond_nid_g, int64_t k_sp) {
             int64_t t46 = 0;
             int64_t t47 = t45;
             t48.data = t44 + t46; t48.len = t47 - t46;
-            uint8_t t49 = vn_eval_bv_concrete_g_2555(cond_nid_g, t43.data, t43.len, t48.data, t48.len, &dom_err_g_2, &is_b_g_2, &v_g_2, &__g_3, &__g_4);
+            uint8_t t49 = vn_eval_bv_concrete_g_2556(cond_nid_g, t43.data, t43.len, t48.data, t48.len, &dom_err_g_2, &is_b_g_2, &v_g_2, &__g_3, &__g_4);
             ok_e_g_2 = t49;
             if (dom_err_g_2) {
                 uint8_t t50;
@@ -33670,7 +33670,7 @@ K_SHARD_FN uint8_t vn_prove_bit_vector_g(k_u32 cond_nid_g, int64_t k_sp) {
                 int64_t t69 = 0;
                 int64_t t70 = t68;
                 t71.data = t67 + t69; t71.len = t70 - t69;
-                uint8_t t72 = vn_eval_bv_concrete_g_2555(cond_nid_g, t66.data, t66.len, t71.data, t71.len, &dom_err_g_3, &is_b_g_3, &v_g_3, &__g_5, &__g_6);
+                uint8_t t72 = vn_eval_bv_concrete_g_2556(cond_nid_g, t66.data, t66.len, t71.data, t71.len, &dom_err_g_3, &is_b_g_3, &v_g_3, &__g_5, &__g_6);
                 ok_e_g_3 = t72;
                 if (dom_err_g_3) {
                     uint8_t t73;
@@ -33779,7 +33779,7 @@ K_SHARD_FN uint8_t vn_prove_bit_vector_g(k_u32 cond_nid_g, int64_t k_sp) {
         int64_t t94 = nvars_g;
         if (t94 > t92) k_abort(K_E_SLICE, k_file33, 4763);
         t95.data = t91 + t93; t95.len = t94 - t93;
-        uint8_t t96 = vn_eval_bv_concrete_g_2555(cond_nid_g, t90.data, t90.len, t95.data, t95.len, &dom_err_g_4, &is_b_g_4, &v_g_4, &__g_7, &__g_8);
+        uint8_t t96 = vn_eval_bv_concrete_g_2556(cond_nid_g, t90.data, t90.len, t95.data, t95.len, &dom_err_g_4, &is_b_g_4, &v_g_4, &__g_7, &__g_8);
         ok_e_g_4 = t96;
         if (dom_err_g_4) {
             uint8_t t97;
@@ -34185,7 +34185,7 @@ K_SHARD_FN uint8_t vn_bv_type_width_g(k_u32 tid_g, uint8_t *k_r1, uint8_t *k_r2)
     return t40;
 }
 
-K_SHARD_FN uint8_t vn_eval_bv_concrete_g_2555(k_u32 nid0_g, void *vids_g_data, int64_t vids_g_len, void *vals_g_data, int64_t vals_g_len, r_b dom_err_g, uint8_t *k_r1, k_u64 *k_r2, uint8_t *k_r3, uint8_t *k_r4) {
+K_SHARD_FN uint8_t vn_eval_bv_concrete_g_2556(k_u32 nid0_g, void *vids_g_data, int64_t vids_g_len, void *vals_g_data, int64_t vals_g_len, r_b dom_err_g, uint8_t *k_r1, k_u64 *k_r2, uint8_t *k_r3, uint8_t *k_r4) {
     sl_u32 vids_g; vids_g.data = vids_g_data; vids_g.len = vids_g_len;
     sl_u64 vals_g; vals_g.data = vals_g_data; vals_g.len = vals_g_len;
     k_u32 nid_g;
@@ -34515,7 +34515,7 @@ K_SHARD_FN uint8_t vn_eval_bv_concrete_g_2555(k_u32 nid0_g, void *vids_g_data, i
         uint8_t ab_g;
         uint8_t aw_g;
         uint8_t asg_g;
-        uint8_t t64 = vn_eval_bv_concrete_g_2555(n_g.a_g, vids_g.data, vids_g.len, vals_g.data, vals_g.len, dom_err_g, &ab_g, &av_g, &aw_g, &asg_g);
+        uint8_t t64 = vn_eval_bv_concrete_g_2556(n_g.a_g, vids_g.data, vids_g.len, vals_g.data, vals_g.len, dom_err_g, &ab_g, &av_g, &aw_g, &asg_g);
         ok_a_g = t64;
         if ((uint8_t)(!ok_a_g)) {
             uint8_t t65;
@@ -34623,7 +34623,7 @@ K_SHARD_FN uint8_t vn_eval_bv_concrete_g_2555(k_u32 nid0_g, void *vids_g_data, i
         uint8_t ab_g_2;
         uint8_t aw_g_2;
         uint8_t asg_g_2;
-        uint8_t t96 = vn_eval_bv_concrete_g_2555(n_g.a_g, vids_g.data, vids_g.len, vals_g.data, vals_g.len, dom_err_g, &ab_g_2, &av_g_2, &aw_g_2, &asg_g_2);
+        uint8_t t96 = vn_eval_bv_concrete_g_2556(n_g.a_g, vids_g.data, vids_g.len, vals_g.data, vals_g.len, dom_err_g, &ab_g_2, &av_g_2, &aw_g_2, &asg_g_2);
         ok_a_g_2 = t96;
         if ((uint8_t)(!ok_a_g_2)) {
             uint8_t t97;
@@ -34702,7 +34702,7 @@ K_SHARD_FN uint8_t vn_eval_bv_concrete_g_2555(k_u32 nid0_g, void *vids_g_data, i
         uint8_t cb_g;
         uint8_t __g;
         uint8_t __g_2;
-        uint8_t t121 = vn_eval_bv_concrete_g_2555(n_g.a_g, vids_g.data, vids_g.len, vals_g.data, vals_g.len, dom_err_g, &cb_g, &cv_g, &__g, &__g_2);
+        uint8_t t121 = vn_eval_bv_concrete_g_2556(n_g.a_g, vids_g.data, vids_g.len, vals_g.data, vals_g.len, dom_err_g, &cb_g, &cv_g, &__g, &__g_2);
         ok_c_g_2 = t121;
         if (!(ok_c_g_2)) goto L123;
         if (cb_g) goto L122;
@@ -34733,7 +34733,7 @@ K_SHARD_FN uint8_t vn_eval_bv_concrete_g_2555(k_u32 nid0_g, void *vids_g_data, i
         } else {
             t134 = n_g.c_g;
         }
-        uint8_t t135 = vn_eval_bv_concrete_g_2555(t134, vids_g.data, vids_g.len, vals_g.data, vals_g.len, dom_err_g, &t130, &t131, &t132, &t133);
+        uint8_t t135 = vn_eval_bv_concrete_g_2556(t134, vids_g.data, vids_g.len, vals_g.data, vals_g.len, dom_err_g, &t130, &t131, &t132, &t133);
         *k_r1 = t130;
         *k_r2 = t131;
         *k_r3 = t132;
@@ -34750,7 +34750,7 @@ K_SHARD_FN uint8_t vn_eval_bv_concrete_g_2555(k_u32 nid0_g, void *vids_g_data, i
             uint8_t lb_g;
             uint8_t __g_3;
             uint8_t __g_4;
-            uint8_t t138 = vn_eval_bv_concrete_g_2555(n_g.a_g, vids_g.data, vids_g.len, vals_g.data, vals_g.len, dom_err_g, &lb_g, &lv_g, &__g_3, &__g_4);
+            uint8_t t138 = vn_eval_bv_concrete_g_2556(n_g.a_g, vids_g.data, vids_g.len, vals_g.data, vals_g.len, dom_err_g, &lb_g, &lv_g, &__g_3, &__g_4);
             ok_l_g = t138;
             if (!(ok_l_g)) goto L140;
             if (lb_g) goto L139;
@@ -34814,7 +34814,7 @@ K_SHARD_FN uint8_t vn_eval_bv_concrete_g_2555(k_u32 nid0_g, void *vids_g_data, i
             uint8_t rb_g;
             uint8_t __g_5;
             uint8_t __g_6;
-            uint8_t t158 = vn_eval_bv_concrete_g_2555(n_g.b_g, vids_g.data, vids_g.len, vals_g.data, vals_g.len, dom_err_g, &rb_g, &rv_g, &__g_5, &__g_6);
+            uint8_t t158 = vn_eval_bv_concrete_g_2556(n_g.b_g, vids_g.data, vids_g.len, vals_g.data, vals_g.len, dom_err_g, &rb_g, &rv_g, &__g_5, &__g_6);
             ok_r_g = t158;
             if (!(ok_r_g)) goto L160;
             if (rb_g) goto L159;
@@ -34860,7 +34860,7 @@ K_SHARD_FN uint8_t vn_eval_bv_concrete_g_2555(k_u32 nid0_g, void *vids_g_data, i
         uint8_t lb_g_2;
         uint8_t lw_g;
         uint8_t lsg_g;
-        uint8_t t171 = vn_eval_bv_concrete_g_2555(n_g.a_g, vids_g.data, vids_g.len, vals_g.data, vals_g.len, dom_err_g, &lb_g_2, &lv_g_2, &lw_g, &lsg_g);
+        uint8_t t171 = vn_eval_bv_concrete_g_2556(n_g.a_g, vids_g.data, vids_g.len, vals_g.data, vals_g.len, dom_err_g, &lb_g_2, &lv_g_2, &lw_g, &lsg_g);
         ok_l_g_2 = t171;
         if ((uint8_t)(!ok_l_g_2)) {
             uint8_t t172;
@@ -34882,7 +34882,7 @@ K_SHARD_FN uint8_t vn_eval_bv_concrete_g_2555(k_u32 nid0_g, void *vids_g_data, i
         uint8_t rb_g_2;
         uint8_t rw_g;
         uint8_t rsg_g;
-        uint8_t t177 = vn_eval_bv_concrete_g_2555(n_g.b_g, vids_g.data, vids_g.len, vals_g.data, vals_g.len, dom_err_g, &rb_g_2, &rv_g_2, &rw_g, &rsg_g);
+        uint8_t t177 = vn_eval_bv_concrete_g_2556(n_g.b_g, vids_g.data, vids_g.len, vals_g.data, vals_g.len, dom_err_g, &rb_g_2, &rv_g_2, &rw_g, &rsg_g);
         ok_r_g_2 = t177;
         if (!(ok_r_g_2)) goto L179;
         if (!((uint8_t)(!(lb_g_2 == rb_g_2)))) goto L178;
@@ -40748,7 +40748,7 @@ K_SHARD_FN uint8_t vn_verify_ensure_clause_ex_g(k_u32 fn_id_g, k_u32 sp_id_g, As
                                 t169 = ct_g.expr_g;
                                 t170 = pname_g_2;
                                 t171.data = ((uint8_t *)k_str15); t171.len = 0;
-                                vn_expr_bounds_flt_g_2338(t169, t170.data, t170.len, t171.data, t171.len, &has_lo_g, &has_hi_g);
+                                vn_expr_bounds_flt_g_2339(t169, t170.data, t170.len, t171.data, t171.len, &has_lo_g, &has_hi_g);
                             }
                             ci_g = k_add_u32(ci_g, 1);
                         }
@@ -45881,7 +45881,7 @@ K_SHARD_FN uint8_t vn_struct_flt_fields_bounded_g(k_u32 fn_id_g, void *pname_g_d
                     t15 = (k_i64)(k_add_u32((k_u32)(f_g.contracts_off_g), ci_g));
                     ct_g = (*(AstContract_g *)(((K_GL->g_ast_contracts_g.base) + K_IDX((int64_t)(t15), (K_GL->g_ast_contracts_g.len), k_file33, 539) * 25)));
                     if ((uint8_t)(!ct_g.is_ensures_g)) {
-                        vn_expr_bounds_flt_g_2591(ct_g.expr_g, pname_g.data, pname_g.len, fnm_g.data, fnm_g.len, &has_lo_g, &has_hi_g);
+                        vn_expr_bounds_flt_g_2592(ct_g.expr_g, pname_g.data, pname_g.len, fnm_g.data, fnm_g.len, &has_lo_g, &has_hi_g);
                     }
                     ci_g = k_add_u32(ci_g, 1);
                 }
@@ -45893,7 +45893,7 @@ K_SHARD_FN uint8_t vn_struct_flt_fields_bounded_g(k_u32 fn_id_g, void *pname_g_d
                     t19 = (*(AstContract_g *)(((K_GL->g_ast_contracts_g.base) + K_IDX((int64_t)(t18), (K_GL->g_ast_contracts_g.len), k_file33, 545) * 25))).expr_g;
                     t20 = fnm_g;
                     t21.data = ((uint8_t *)k_str15); t21.len = 0;
-                    vn_expr_bounds_flt_g_2338(t19, t20.data, t20.len, t21.data, t21.len, &has_lo_g, &has_hi_g);
+                    vn_expr_bounds_flt_g_2339(t19, t20.data, t20.len, t21.data, t21.len, &has_lo_g, &has_hi_g);
                     ii_g = k_add_u32(ii_g, 1);
                 }
                 L16:;
@@ -45916,7 +45916,7 @@ K_SHARD_FN uint8_t vn_struct_flt_fields_bounded_g(k_u32 fn_id_g, void *pname_g_d
             t26 = (k_i64)(k_add_u32((k_u32)(f_g.contracts_off_g), ci_g_2));
             ct_g_2 = (*(AstContract_g *)(((K_GL->g_ast_contracts_g.base) + K_IDX((int64_t)(t26), (K_GL->g_ast_contracts_g.len), k_file33, 560) * 25)));
             if ((uint8_t)(!ct_g_2.is_ensures_g)) {
-                vn_expr_prop_flt_edges_g_2592(ct_g_2.expr_g, st_id_g, pname_g.data, pname_g.len, &f_lo_g, &f_hi_g, &changed_g);
+                vn_expr_prop_flt_edges_g_2593(ct_g_2.expr_g, st_id_g, pname_g.data, pname_g.len, &f_lo_g, &f_hi_g, &changed_g);
             }
             ci_g_2 = k_add_u32(ci_g_2, 1);
         }
@@ -45928,7 +45928,7 @@ K_SHARD_FN uint8_t vn_struct_flt_fields_bounded_g(k_u32 fn_id_g, void *pname_g_d
             t30 = (*(AstContract_g *)(((K_GL->g_ast_contracts_g.base) + K_IDX((int64_t)(t29), (K_GL->g_ast_contracts_g.len), k_file33, 566) * 25))).expr_g;
             t31 = st_id_g;
             t32.data = ((uint8_t *)k_str15); t32.len = 0;
-            vn_expr_prop_flt_edges_g_2593(t30, t31, t32.data, t32.len, &f_lo_g, &f_hi_g, &changed_g);
+            vn_expr_prop_flt_edges_g_2594(t30, t31, t32.data, t32.len, &f_lo_g, &f_hi_g, &changed_g);
             ii_g_2 = k_add_u32(ii_g_2, 1);
         }
         L27:;
@@ -45962,7 +45962,7 @@ K_SHARD_FN uint8_t vn_struct_flt_fields_bounded_g(k_u32 fn_id_g, void *pname_g_d
     return t39;
 }
 
-K_SHARD_FN void vn_expr_bounds_flt_g_2591(k_u32 nid_g, void *pname_g_data, int64_t pname_g_len, void *fname_g_data, int64_t fname_g_len, r_b has_lo_g, r_b has_hi_g) {
+K_SHARD_FN void vn_expr_bounds_flt_g_2592(k_u32 nid_g, void *pname_g_data, int64_t pname_g_len, void *fname_g_data, int64_t fname_g_len, r_b has_lo_g, r_b has_hi_g) {
     sl_u8 pname_g; pname_g.data = pname_g_data; pname_g.len = pname_g_len;
     sl_u8 fname_g; fname_g.data = fname_g_data; fname_g.len = fname_g_len;
     k_i64 t2;
@@ -46011,7 +46011,7 @@ K_SHARD_FN void vn_expr_bounds_flt_g_2591(k_u32 nid_g, void *pname_g_data, int64
             goto L6;
             L4:;
             {
-                vn_expr_bounds_flt_g_2591(nid_g_2, pname_g_2.data, pname_g_2.len, fname_g_2.data, fname_g_2.len, has_lo_g_2, has_hi_g_2);
+                vn_expr_bounds_flt_g_2592(nid_g_2, pname_g_2.data, pname_g_2.len, fname_g_2.data, fname_g_2.len, has_lo_g_2, has_hi_g_2);
             }
             L6:;
         }
@@ -46029,7 +46029,7 @@ K_SHARD_FN void vn_expr_bounds_flt_g_2591(k_u32 nid_g, void *pname_g_data, int64
             goto L9;
             L7:;
             {
-                vn_expr_bounds_flt_g_2591(nid_g_3, pname_g_3.data, pname_g_3.len, fname_g_3.data, fname_g_3.len, has_lo_g_3, has_hi_g_3);
+                vn_expr_bounds_flt_g_2592(nid_g_3, pname_g_3.data, pname_g_3.len, fname_g_3.data, fname_g_3.len, has_lo_g_3, has_hi_g_3);
             }
             L9:;
         }
@@ -46139,7 +46139,7 @@ K_SHARD_FN void vn_expr_bounds_flt_g_2591(k_u32 nid_g, void *pname_g_data, int64
     return;
 }
 
-K_SHARD_FN void vn_expr_prop_flt_edges_g_2592(k_u32 nid_g, k_u32 st_id_g, void *pname_g_data, int64_t pname_g_len, r_a8_b f_lo_g, r_a8_b f_hi_g, r_b changed_g) {
+K_SHARD_FN void vn_expr_prop_flt_edges_g_2593(k_u32 nid_g, k_u32 st_id_g, void *pname_g_data, int64_t pname_g_len, r_a8_b f_lo_g, r_a8_b f_hi_g, r_b changed_g) {
     sl_u8 pname_g; pname_g.data = pname_g_data; pname_g.len = pname_g_len;
     k_i64 t2;
     AstNode_g n_g;
@@ -46208,7 +46208,7 @@ K_SHARD_FN void vn_expr_prop_flt_edges_g_2592(k_u32 nid_g, k_u32 st_id_g, void *
             goto L6;
             L4:;
             {
-                vn_expr_prop_flt_edges_g_2592(nid_g_2, st_id_g_2, pname_g_2.data, pname_g_2.len, f_lo_g_2, f_hi_g_2, changed_g_2);
+                vn_expr_prop_flt_edges_g_2593(nid_g_2, st_id_g_2, pname_g_2.data, pname_g_2.len, f_lo_g_2, f_hi_g_2, changed_g_2);
             }
             L6:;
         }
@@ -46227,7 +46227,7 @@ K_SHARD_FN void vn_expr_prop_flt_edges_g_2592(k_u32 nid_g, k_u32 st_id_g, void *
             goto L9;
             L7:;
             {
-                vn_expr_prop_flt_edges_g_2592(nid_g_3, st_id_g_3, pname_g_3.data, pname_g_3.len, f_lo_g_3, f_hi_g_3, changed_g_3);
+                vn_expr_prop_flt_edges_g_2593(nid_g_3, st_id_g_3, pname_g_3.data, pname_g_3.len, f_lo_g_3, f_hi_g_3, changed_g_3);
             }
             L9:;
         }
@@ -46343,7 +46343,7 @@ K_SHARD_FN void vn_expr_prop_flt_edges_g_2592(k_u32 nid_g, k_u32 st_id_g, void *
     return;
 }
 
-K_SHARD_FN void vn_expr_prop_flt_edges_g_2593(k_u32 nid_g, k_u32 st_id_g, void *pname_g_data, int64_t pname_g_len, r_a8_b f_lo_g, r_a8_b f_hi_g, r_b changed_g) {
+K_SHARD_FN void vn_expr_prop_flt_edges_g_2594(k_u32 nid_g, k_u32 st_id_g, void *pname_g_data, int64_t pname_g_len, r_a8_b f_lo_g, r_a8_b f_hi_g, r_b changed_g) {
     sl_u8 pname_g; pname_g.data = pname_g_data; pname_g.len = pname_g_len;
     k_i64 t2;
     AstNode_g n_g;
@@ -46412,7 +46412,7 @@ K_SHARD_FN void vn_expr_prop_flt_edges_g_2593(k_u32 nid_g, k_u32 st_id_g, void *
             goto L6;
             L4:;
             {
-                vn_expr_prop_flt_edges_g_2593(nid_g_2, st_id_g_2, pname_g_2.data, pname_g_2.len, f_lo_g_2, f_hi_g_2, changed_g_2);
+                vn_expr_prop_flt_edges_g_2594(nid_g_2, st_id_g_2, pname_g_2.data, pname_g_2.len, f_lo_g_2, f_hi_g_2, changed_g_2);
             }
             L6:;
         }
@@ -46431,7 +46431,7 @@ K_SHARD_FN void vn_expr_prop_flt_edges_g_2593(k_u32 nid_g, k_u32 st_id_g, void *
             goto L9;
             L7:;
             {
-                vn_expr_prop_flt_edges_g_2593(nid_g_3, st_id_g_3, pname_g_3.data, pname_g_3.len, f_lo_g_3, f_hi_g_3, changed_g_3);
+                vn_expr_prop_flt_edges_g_2594(nid_g_3, st_id_g_3, pname_g_3.data, pname_g_3.len, f_lo_g_3, f_hi_g_3, changed_g_3);
             }
             L9:;
         }
@@ -48402,7 +48402,7 @@ K_SHARD_FN k_i64 comp_format_claims_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, voi
             out_g.hdr->len += t171;
             t173 = out_g;
             t174 = ast_str_g(ef_g.qname_g);
-            bce_json_append_g_2608(t173.hdr, t173.stk, t174.data, t174.len);
+            bce_json_append_g_2609(t173.hdr, t173.stk, t174.data, t174.len);
             int64_t t175 = 9;
             k_memcpy(out_g.stk->top, ((uint8_t *)k_str2734), (size_t)((t175) * 1));
             uint64_t t176 = (uint64_t)((t175) * 1);
@@ -48411,7 +48411,7 @@ K_SHARD_FN k_i64 comp_format_claims_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, voi
             out_g.hdr->len += t175;
             t177 = out_g;
             t178 = ast_str_g(ef_g.dylib_g);
-            bce_json_append_g_2608(t177.hdr, t177.stk, t178.data, t178.len);
+            bce_json_append_g_2609(t177.hdr, t177.stk, t178.data, t178.len);
             int64_t t179 = 8;
             k_memcpy(out_g.stk->top, ((uint8_t *)k_str2735), (size_t)((t179) * 1));
             uint64_t t180 = (uint64_t)((t179) * 1);
@@ -48424,7 +48424,7 @@ K_SHARD_FN k_i64 comp_format_claims_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, voi
                 t182 = out_g;
                 t183 = (k_i64)(ef_g.fileidx_g);
                 t184 = ast_str_g((*(ProgFile_g *)(((K_GL->g_prog_files_g.base) + t183 * 24))).path_g);
-                bce_json_append_g_2608(t182.hdr, t182.stk, t184.data, t184.len);
+                bce_json_append_g_2609(t182.hdr, t182.stk, t184.data, t184.len);
             }
             goto L185;
             L181:;
@@ -48635,14 +48635,14 @@ K_SHARD_FN k_i64 comp_format_claims_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, voi
             out_g.hdr->len += t239;
             t241 = out_g;
             t242 = ast_str_g(f_g_4.qname_g);
-            bce_json_append_g_2608(t241.hdr, t241.stk, t242.data, t242.len);
+            bce_json_append_g_2609(t241.hdr, t241.stk, t242.data, t242.len);
             int64_t t243 = 8;
             k_memcpy(out_g.stk->top, ((uint8_t *)k_str2735), (size_t)((t243) * 1));
             uint64_t t244 = (uint64_t)((t243) * 1);
             if (K_UNLIKELY(t244 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t244);
             out_g.stk->top += t244;
             out_g.hdr->len += t243;
-            bce_json_append_g_2608(out_g.hdr, out_g.stk, path_g.data, path_g.len);
+            bce_json_append_g_2609(out_g.hdr, out_g.stk, path_g.data, path_g.len);
             int64_t t245 = 8;
             k_memcpy(out_g.stk->top, ((uint8_t *)k_str2737), (size_t)((t245) * 1));
             uint64_t t246 = (uint64_t)((t245) * 1);
@@ -48870,7 +48870,7 @@ K_SHARD_FN k_i64 comp_format_claims_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, voi
                 t331 = out_g;
                 t332 = (k_i64)(k_add_u32((k_u32)(f_g_4.params_off_g), (((k_u32 *)((dist_a_g.base)))[di_g])));
                 t333 = ast_str_g((*(AstParam_g *)(((K_GL->g_ast_params_g.base) + K_IDX((int64_t)(t332), (K_GL->g_ast_params_g.len), k_file29, 5327) * 26))).name_g);
-                bce_json_append_g_2608(t331.hdr, t331.stk, t333.data, t333.len);
+                bce_json_append_g_2609(t331.hdr, t331.stk, t333.data, t333.len);
                 uint8_t t334 = 44;
                 *(uint8_t *)out_g.stk->top = t334;
                 uint64_t t335 = (uint64_t)(1);
@@ -48880,7 +48880,7 @@ K_SHARD_FN k_i64 comp_format_claims_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, voi
                 t336 = out_g;
                 t337 = (k_i64)(k_add_u32((k_u32)(f_g_4.params_off_g), (((k_u32 *)((dist_b_g.base)))[K_IDX((int64_t)(di_g), (dist_b_g.len), k_file29, 5329)])));
                 t338 = ast_str_g((*(AstParam_g *)(((K_GL->g_ast_params_g.base) + K_IDX((int64_t)(t337), (K_GL->g_ast_params_g.len), k_file29, 5329) * 26))).name_g);
-                bce_json_append_g_2608(t336.hdr, t336.stk, t338.data, t338.len);
+                bce_json_append_g_2609(t336.hdr, t336.stk, t338.data, t338.len);
                 uint8_t t339 = 93;
                 *(uint8_t *)out_g.stk->top = t339;
                 uint64_t t340 = (uint64_t)(1);
@@ -48910,7 +48910,7 @@ K_SHARD_FN k_i64 comp_format_claims_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, voi
                 t347 = out_g;
                 t348 = (k_i64)((((k_u32 *)((fn_ffi_g.base)))[fi2_g]));
                 t349 = ast_str_g((*(AstFn_g *)(((K_GL->g_ast_fns_g.base) + K_IDX((int64_t)(t348), (K_GL->g_ast_fns_g.len), k_file29, 5337) * 233))).qname_g);
-                bce_json_append_g_2608(t347.hdr, t347.stk, t349.data, t349.len);
+                bce_json_append_g_2609(t347.hdr, t347.stk, t349.data, t349.len);
                 fi2_g = k_add_i64(fi2_g, 1, k_file29, 5338);
             }
             L343:;
@@ -48982,7 +48982,7 @@ K_SHARD_FN k_i64 comp_format_claims_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, voi
                     out_g.hdr->len += t366;
                     t368 = out_g;
                     t369 = bce_check_kind_str_g(c_g_4.kind_g);
-                    bce_json_append_g_2608(t368.hdr, t368.stk, t369.data, t369.len);
+                    bce_json_append_g_2609(t368.hdr, t368.stk, t369.data, t369.len);
                     int64_t t370 = 7;
                     k_memcpy(out_g.stk->top, ((uint8_t *)k_str2758), (size_t)((t370) * 1));
                     uint64_t t371 = (uint64_t)((t370) * 1);
@@ -48991,7 +48991,7 @@ K_SHARD_FN k_i64 comp_format_claims_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, voi
                     out_g.hdr->len += t370;
                     t372 = out_g;
                     t373 = ast_str_g(c_g_4.why_g);
-                    bce_json_append_g_2608(t372.hdr, t372.stk, t373.data, t373.len);
+                    bce_json_append_g_2609(t372.hdr, t372.stk, t373.data, t373.len);
                     uint8_t t374 = 125;
                     *(uint8_t *)out_g.stk->top = t374;
                     uint64_t t375 = (uint64_t)(1);
@@ -49049,7 +49049,7 @@ K_SHARD_FN k_i64 comp_format_claims_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, voi
                     out_g.hdr->len += t389;
                     t391 = out_g;
                     t392 = bce_check_kind_str_g(c_g_5.kind_g);
-                    bce_json_append_g_2608(t391.hdr, t391.stk, t392.data, t392.len);
+                    bce_json_append_g_2609(t391.hdr, t391.stk, t392.data, t392.len);
                     int64_t t393 = 7;
                     k_memcpy(out_g.stk->top, ((uint8_t *)k_str2758), (size_t)((t393) * 1));
                     uint64_t t394 = (uint64_t)((t393) * 1);
@@ -49058,7 +49058,7 @@ K_SHARD_FN k_i64 comp_format_claims_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, voi
                     out_g.hdr->len += t393;
                     t395 = out_g;
                     t396 = ast_str_g(c_g_5.why_g);
-                    bce_json_append_g_2608(t395.hdr, t395.stk, t396.data, t396.len);
+                    bce_json_append_g_2609(t395.hdr, t395.stk, t396.data, t396.len);
                     uint8_t t397 = 125;
                     *(uint8_t *)out_g.stk->top = t397;
                     uint64_t t398 = (uint64_t)(1);
@@ -50247,7 +50247,7 @@ K_SHARD_FN void bce_scan_ffi_body_g(k_u32 nid_g, k_rhdr *out_fns_g_hdr, k_stack 
     return;
 }
 
-K_SHARD_FN void bce_json_append_g_2608(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *s_g_data, int64_t s_g_len) {
+K_SHARD_FN void bce_json_append_g_2609(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *s_g_data, int64_t s_g_len) {
     k_rref out_g; out_g.hdr = out_g_hdr; out_g.stk = out_g_stk;
     sl_u8 s_g; s_g.data = s_g_data; s_g.len = s_g_len;
     k_i64 i_g;
@@ -50798,7 +50798,7 @@ K_SHARD_FN k_i64 comp_verify_smt_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *
         int64_t t112 = 0;
         int64_t t113 = t111;
         t114.data = (uint8_t *)(t110) + t112; t114.len = t113 - t112;
-        t115 = vsmt_verify_scope_g_2612(out_g.hdr, out_g.stk, only_prefix_g.data, only_prefix_g.len, solver_req_g.data, solver_req_g.len, freeze_path_g.data, freeze_path_g.len, check_freeze_path_g.data, check_freeze_path_g.len, emit_repro_dir_g.data, emit_repro_dir_g.len, emit_bmc_path_g.data, emit_bmc_path_g.len, sarif_path_g.data, sarif_path_g.len, cert_path_g.data, cert_path_g.len, exe_path_g.data, exe_path_g.len, opts_g, t94.data, t94.len, t99.data, t99.len, t104.data, t104.len, t109.data, t109.len, t114.data, t114.len, k_sp + 6);
+        t115 = vsmt_verify_scope_g_2613(out_g.hdr, out_g.stk, only_prefix_g.data, only_prefix_g.len, solver_req_g.data, solver_req_g.len, freeze_path_g.data, freeze_path_g.len, check_freeze_path_g.data, check_freeze_path_g.len, emit_repro_dir_g.data, emit_repro_dir_g.len, emit_bmc_path_g.data, emit_bmc_path_g.len, sarif_path_g.data, sarif_path_g.len, cert_path_g.data, cert_path_g.len, exe_path_g.data, exe_path_g.len, opts_g, t94.data, t94.len, t99.data, t99.len, t104.data, t104.len, t109.data, t109.len, t114.data, t114.len, k_sp + 6);
         t89 = t115;
         K_STACK(k_sp + 5)->top = prog_ffi_g.base;
         K_STACK(k_sp + 4)->top = all_seeds_g.base;
@@ -50833,7 +50833,7 @@ K_SHARD_FN k_i64 comp_verify_smt_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *
                 if (K_UNLIKELY(t122 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t122);
                 out_g.stk->top += t122;
                 out_g.hdr->len += t121;
-                bce_json_append_g_2608(out_g.hdr, out_g.stk, message_g.data, message_g.len);
+                bce_json_append_g_2609(out_g.hdr, out_g.stk, message_g.data, message_g.len);
                 int64_t t123 = 2;
                 k_memcpy(out_g.stk->top, ((uint8_t *)k_str2415), (size_t)((t123) * 1));
                 uint64_t t124 = (uint64_t)((t123) * 1);
@@ -50893,7 +50893,7 @@ K_SHARD_FN k_i64 comp_verify_smt_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *
                 if (K_UNLIKELY(t145 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t145);
                 out_g.stk->top += t145;
                 out_g.hdr->len += t144;
-                bce_json_append_g_2608(out_g.hdr, out_g.stk, message_g_2.data, message_g_2.len);
+                bce_json_append_g_2609(out_g.hdr, out_g.stk, message_g_2.data, message_g_2.len);
                 int64_t t146 = 2;
                 k_memcpy(out_g.stk->top, ((uint8_t *)k_str2415), (size_t)((t146) * 1));
                 uint64_t t147 = (uint64_t)((t146) * 1);
@@ -50938,7 +50938,7 @@ K_SHARD_FN k_i64 comp_verify_smt_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *
         int64_t t155 = end_g;
         if (t155 > t153) k_abort(K_E_SLICE, k_file32, 10487);
         t156.data = (uint8_t *)(t152) + t154; t156.len = t155 - t154;
-        t157 = sh_trim_bounds_g_2842(t156.data, t156.len, &hi_g_2);
+        t157 = sh_trim_bounds_g_2843(t156.data, t156.len, &hi_g_2);
         lo_g = t157;
         uint8_t *t158 = (manifest_g.base);
         int64_t t159 = (manifest_g.len);
@@ -50952,7 +50952,7 @@ K_SHARD_FN k_i64 comp_verify_smt_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *
         t165 = prefix_g;
         t166 = 0;
         t167.data = ((uint8_t *)k_str2799); t167.len = 1;
-        t168 = sh_find_sub_g_2639(t165.data, t165.len, t166, t167.data, t167.len);
+        t168 = sh_find_sub_g_2640(t165.data, t165.len, t166, t167.data, t167.len);
         if (!((uint8_t)((k_i64)((k_i64)(t168)) >= (k_i64)(0)))) goto L162;
         L163:;
         {
@@ -50966,7 +50966,7 @@ K_SHARD_FN k_i64 comp_verify_smt_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *
                     if (K_UNLIKELY(t173 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t173);
                     out_g.stk->top += t173;
                     out_g.hdr->len += t172;
-                    bce_json_append_g_2608(out_g.hdr, out_g.stk, message_g_3.data, message_g_3.len);
+                    bce_json_append_g_2609(out_g.hdr, out_g.stk, message_g_3.data, message_g_3.len);
                     int64_t t174 = 2;
                     k_memcpy(out_g.stk->top, ((uint8_t *)k_str2415), (size_t)((t174) * 1));
                     uint64_t t175 = (uint64_t)((t174) * 1);
@@ -51115,7 +51115,7 @@ K_SHARD_FN k_i64 comp_verify_smt_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *
         int64_t t245 = t243;
         t246.data = (uint8_t *)(t242) + t244; t246.len = t245 - t244;
         K_STACK(k_sp + 9)->top = t294;
-        t247 = vsmt_verify_scope_g_2845(t204.hdr, t204.stk, t205.data, t205.len, t206.data, t206.len, t208.data, t208.len, t214.data, t214.len, t216.data, t216.len, t218.data, t218.len, t220.data, t220.len, t221.data, t221.len, exe_path_g.data, exe_path_g.len, opts_g, t226.data, t226.len, t231.data, t231.len, t236.data, t236.len, t241.data, t241.len, t246.data, t246.len, k_sp + 10);
+        t247 = vsmt_verify_scope_g_2846(t204.hdr, t204.stk, t205.data, t205.len, t206.data, t206.len, t208.data, t208.len, t214.data, t214.len, t216.data, t216.len, t218.data, t218.len, t220.data, t220.len, t221.data, t221.len, exe_path_g.data, exe_path_g.len, opts_g, t226.data, t226.len, t231.data, t231.len, t236.data, t236.len, t241.data, t241.len, t246.data, t246.len, k_sp + 10);
         t294 = K_STACK(k_sp + 9)->top;
         rc_g = t247;
         if ((uint8_t)(!((k_i64)((k_i64)(rc_g)) == (k_i64)(0)))) {
@@ -51137,7 +51137,7 @@ K_SHARD_FN k_i64 comp_verify_smt_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *
         reports_g.len += t250;
         t252.hdr = (k_rhdr *)&reports_g; t252.stk = K_STACK(k_sp + 7);
         K_STACK(k_sp + 7)->top = t292;
-        bce_json_append_g_2642(t252.hdr, t252.stk, prefix_g.data, prefix_g.len);
+        bce_json_append_g_2643(t252.hdr, t252.stk, prefix_g.data, prefix_g.len);
         t292 = K_STACK(k_sp + 7)->top;
         int64_t t253 = 10;
         k_memcpy(t292, ((uint8_t *)k_str2803), (size_t)((t253) * 1));
@@ -51235,7 +51235,7 @@ K_SHARD_FN k_i64 comp_verify_smt_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *
     return t286;
 }
 
-K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *only_prefix_g_data, int64_t only_prefix_g_len, void *solver_req_g_data, int64_t solver_req_g_len, void *freeze_path_g_data, int64_t freeze_path_g_len, void *check_freeze_path_g_data, int64_t check_freeze_path_g_len, void *emit_repro_dir_g_data, int64_t emit_repro_dir_g_len, void *emit_bmc_path_g_data, int64_t emit_bmc_path_g_len, void *sarif_path_g_data, int64_t sarif_path_g_len, void *cert_path_g_data, int64_t cert_path_g_len, void *exe_path_g_data, int64_t exe_path_g_len, VsmtOpts_g opts_g, void *first_check_g_data, int64_t first_check_g_len, void *next_check_g_data, int64_t next_check_g_len, void *has_spec_g_data, int64_t has_spec_g_len, void *prog_ffi_g_data, int64_t prog_ffi_g_len, void *program_key_g_data, int64_t program_key_g_len, int64_t k_sp) {
+K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2613(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *only_prefix_g_data, int64_t only_prefix_g_len, void *solver_req_g_data, int64_t solver_req_g_len, void *freeze_path_g_data, int64_t freeze_path_g_len, void *check_freeze_path_g_data, int64_t check_freeze_path_g_len, void *emit_repro_dir_g_data, int64_t emit_repro_dir_g_len, void *emit_bmc_path_g_data, int64_t emit_bmc_path_g_len, void *sarif_path_g_data, int64_t sarif_path_g_len, void *cert_path_g_data, int64_t cert_path_g_len, void *exe_path_g_data, int64_t exe_path_g_len, VsmtOpts_g opts_g, void *first_check_g_data, int64_t first_check_g_len, void *next_check_g_data, int64_t next_check_g_len, void *has_spec_g_data, int64_t has_spec_g_len, void *prog_ffi_g_data, int64_t prog_ffi_g_len, void *program_key_g_data, int64_t program_key_g_len, int64_t k_sp) {
     k_rref out_g; out_g.hdr = out_g_hdr; out_g.stk = out_g_stk;
     sl_u8 only_prefix_g; only_prefix_g.data = only_prefix_g_data; only_prefix_g.len = only_prefix_g_len;
     sl_u8 solver_req_g; solver_req_g.data = solver_req_g_data; solver_req_g.len = solver_req_g_len;
@@ -52022,7 +52022,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
         has_solver_g = 1;
     } else {
         t13.hdr = (k_rhdr *)&solver_path_g; t13.stk = K_STACK(k_sp + 0);
-        uint8_t t14 = vsmt_find_solver_g_2613(z3_req_g.data, z3_req_g.len, t13.hdr, t13.stk, k_sp + 1);
+        uint8_t t14 = vsmt_find_solver_g_2614(z3_req_g.data, z3_req_g.len, t13.hdr, t13.stk, k_sp + 1);
         has_solver_g = t14;
     }
     if (opts_g.cross_check_g) {
@@ -52190,7 +52190,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
         int64_t t59 = t57;
         t60.data = t56 + t58; t60.len = t59 - t58;
         t61.hdr = (k_rhdr *)&cert_fb_g; t61.stk = K_STACK(k_sp + 5);
-        vsmt_build_freeze_bundle_g_2631(t55.data, t55.len, t60.data, t60.len, t61.hdr, t61.stk, k_sp + 6);
+        vsmt_build_freeze_bundle_g_2632(t55.data, t55.len, t60.data, t60.len, t61.hdr, t61.stk, k_sp + 6);
         uint8_t *t63 = (K_GL->g_sh_verify_check_cert_g.base);
         int64_t t64 = (K_GL->g_sh_verify_check_cert_g.len);
         int64_t t65 = 0;
@@ -52201,7 +52201,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
         int64_t t70 = 0;
         int64_t t71 = t69;
         t72.data = (uint8_t *)(t68) + t70; t72.len = t71 - t70;
-        t73 = vsmt_verify_cert_offline_g_2636(out_g.hdr, out_g.stk, t67.data, t67.len, t72.data, t72.len, opts_g.json_mode_g, k_sp + 6);
+        t73 = vsmt_verify_cert_offline_g_2637(out_g.hdr, out_g.stk, t67.data, t67.len, t72.data, t72.len, opts_g.json_mode_g, k_sp + 6);
         t62 = t73;
         K_STACK(k_sp + 5)->top = cert_fb_g.base;
         {
@@ -52213,7 +52213,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                 int64_t t77 = 0;
                 int64_t t78 = t76;
                 t79.data = (uint8_t *)(t75) + t77; t79.len = t78 - t77;
-                fs_remove_all_g_2626(t79.data, t79.len, k_sp + 6);
+                fs_remove_all_g_2627(t79.data, t79.len, k_sp + 6);
             }
             L74:;
         }
@@ -52596,7 +52596,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                             t178.hdr = (k_rhdr *)&z_det_g; t178.stk = K_STACK(k_sp + 20);
                             t179.hdr = (k_rhdr *)&z_cex_g; t179.stk = K_STACK(k_sp + 21);
                             K_STACK(k_sp + 21)->top = t1912;
-                            uint8_t t180 = vsmt_verify_ensure_clause_g_2645(t169, t170, t171, t172.data, t172.len, opts_g, t178.hdr, t178.stk, t179.hdr, t179.stk, &z_cch_g, k_sp + 22);
+                            uint8_t t180 = vsmt_verify_ensure_clause_g_2646(t169, t170, t171, t172.data, t172.len, opts_g, t178.hdr, t178.stk, t179.hdr, t179.stk, &z_cch_g, k_sp + 22);
                             t1912 = K_STACK(k_sp + 21)->top;
                             z_st_g = t180;
                             if (!((uint8_t)((k_i64)((k_i64)(((K_GL->g_vsmt_active_emit_smt2_g.len)))) > (k_i64)(0)))) goto L181;
@@ -53124,7 +53124,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                                                         t405.data = (uint8_t *)(t401) + t403; t405.len = t404 - t403;
                                                         t406.hdr = (k_rhdr *)&vout_g; t406.stk = K_STACK(k_sp + 23);
                                                         K_STACK(k_sp + 23)->top = t1914;
-                                                        t407 = fs_run_proc_capture_g_2754(t405.data, t405.len, 5000, 1024, t406.hdr, t406.stk, &rflags_g, k_sp + 24);
+                                                        t407 = fs_run_proc_capture_g_2755(t405.data, t405.len, 5000, 1024, t406.hdr, t406.stk, &rflags_g, k_sp + 24);
                                                         t1914 = K_STACK(k_sp + 23)->top;
                                                         __g_2 = t407;
                                                         if (!((uint8_t)(!((k_i64)((k_i64)((k_i64)((k_i64)((k_i64)(rflags_g)) & (k_i64)(1)))) == (k_i64)(0))))) goto L408;
@@ -53212,7 +53212,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                                                     t444.data = ((uint8_t *)k_str2819); t444.len = 12;
                                                     t445.hdr = (k_rhdr *)&cdir_g; t445.stk = K_STACK(k_sp + 22);
                                                     K_STACK(k_sp + 22)->top = t1913;
-                                                    fs_join_path_g_2624(t443.data, t443.len, t444.data, t444.len, t445.hdr, t445.stk);
+                                                    fs_join_path_g_2625(t443.data, t443.len, t444.data, t444.len, t445.hdr, t445.stk);
                                                     t1913 = K_STACK(k_sp + 22)->top;
                                                     key_in_g.base = t1914; key_in_g.len = 0;
                                                     key_in_g.len = 10;
@@ -53372,7 +53372,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                                     t513.data = (uint8_t *)(t509) + t511; t513.len = t512 - t511;
                                     t514.hdr = (k_rhdr *)&cbuf_g; t514.stk = K_STACK(k_sp + 19);
                                     K_STACK(k_sp + 19)->top = t1911;
-                                    uint8_t t515 = fs_read_source_g_1894(t513.data, t513.len, t514.hdr, t514.stk, k_sp + 20);
+                                    uint8_t t515 = fs_read_source_g_1895(t513.data, t513.len, t514.hdr, t514.stk, k_sp + 20);
                                     t1911 = K_STACK(k_sp + 19)->top;
                                     if (!(t515)) goto L508;
                                     if (!((uint8_t)((k_i64)((k_i64)(((cbuf_g.len)))) > (k_i64)(65)))) goto L508;
@@ -53488,7 +53488,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                                         int64_t t566 = 0;
                                         int64_t t567 = t565;
                                         t568.data = (uint8_t *)(t564) + t566; t568.len = t567 - t566;
-                                        t569 = fs_dir_of_g_1902(t568.data, t568.len);
+                                        t569 = fs_dir_of_g_1903(t568.data, t568.len);
                                         uint8_t t570 = fs_make_dirs_g(t569.data, t569.len, k_sp + 20);
                                         if (t570) {
                                             uint8_t __g_3;
@@ -53525,7 +53525,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                                     t588.hdr = (k_rhdr *)&e_det_g; t588.stk = K_STACK(k_sp + 19);
                                     t589.hdr = (k_rhdr *)&e_cex_g; t589.stk = K_STACK(k_sp + 20);
                                     K_STACK(k_sp + 19)->top = t1911;
-                                    uint8_t t590 = vsmt_verify_ensure_clause_g_2806(t584, t585, t586, t587.data, t587.len, opts_g, t588.hdr, t588.stk, t589.hdr, t589.stk, &e_cch_g, k_sp + 21);
+                                    uint8_t t590 = vsmt_verify_ensure_clause_g_2807(t584, t585, t586, t587.data, t587.len, opts_g, t588.hdr, t588.stk, t589.hdr, t589.stk, &e_cch_g, k_sp + 21);
                                     t1911 = K_STACK(k_sp + 19)->top;
                                     __g_4 = t590;
                                     uint8_t *t591 = (K_GL->g_vsmt_active_emit_smt2_g.base);
@@ -53560,7 +53560,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                                 t608.hdr = (k_rhdr *)&sp_cex_g; t608.stk = K_STACK(k_sp + 17);
                                 K_STACK(k_sp + 16)->top = t1907;
                                 K_STACK(k_sp + 17)->top = t1908;
-                                uint8_t t609 = vsmt_verify_ensure_clause_g_2645(t598, t599, t600, t601.data, t601.len, opts_g, t607.hdr, t607.stk, t608.hdr, t608.stk, &sp_cch_g, k_sp + 18);
+                                uint8_t t609 = vsmt_verify_ensure_clause_g_2646(t598, t599, t600, t601.data, t601.len, opts_g, t607.hdr, t607.stk, t608.hdr, t608.stk, &sp_cch_g, k_sp + 18);
                                 t1907 = K_STACK(k_sp + 16)->top;
                                 t1908 = K_STACK(k_sp + 17)->top;
                                 sp_st_g = t609;
@@ -53836,7 +53836,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                 t708 = t707;
                 t709 = 0;
                 t710.data = ((uint8_t *)k_str2829); t710.len = 52;
-                t711 = sh_find_sub_g_2639(t708.data, t708.len, t709, t710.data, t710.len);
+                t711 = sh_find_sub_g_2640(t708.data, t708.len, t709, t710.data, t710.len);
                 uint8_t spec_err_g = (uint8_t)((k_i64)((k_i64)(t711)) >= (k_i64)(0));
                 uint8_t t712 = (uint8_t)(bce_failed_here_g != 0);
                 if (!t712) {
@@ -53971,7 +53971,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                                     int64_t t760 = t758;
                                     t761.data = (uint8_t *)(t757) + t759; t761.len = t760 - t759;
                                     t762.hdr = (k_rhdr *)&out_g_2; t762.stk = K_STACK(k_sp + 18);
-                                    t763 = fs_run_proc_capture_g_2754(t761.data, t761.len, 15000, 16384, t762.hdr, t762.stk, &rflags_g_2, k_sp + 19);
+                                    t763 = fs_run_proc_capture_g_2755(t761.data, t761.len, 15000, 16384, t762.hdr, t762.stk, &rflags_g_2, k_sp + 19);
                                     rc_g = t763;
                                     if ((uint8_t)((k_i64)((k_i64)((k_i64)((k_i64)((k_i64)(rflags_g_2)) & (k_i64)(1)))) == (k_i64)(0))) goto L765;
                                     if (!((uint8_t)(!((k_i64)((k_i64)((k_i64)((k_i64)((k_i64)(rflags_g_2)) & (k_i64)(2)))) == (k_i64)(0))))) goto L764;
@@ -54034,7 +54034,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                     eo_g = ((smt_pool_g.len));
                     t774.hdr = (k_rhdr *)&smt_pool_g; t774.stk = K_STACK(k_sp + 11);
                     K_STACK(k_sp + 11)->top = t1903;
-                    bce_expr_text_into_g_2122(t774.hdr, t774.stk, ct_g.expr_g);
+                    bce_expr_text_into_g_2123(t774.hdr, t774.stk, ct_g.expr_g);
                     t1903 = K_STACK(k_sp + 11)->top;
                     el2_g = k_sub_i64((k_i64)(((smt_pool_g.len))), eo_g, k_file32, 10899);
                     do2_g = ((smt_pool_g.len));
@@ -54173,7 +54173,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
             t806 = t805;
             t807 = ast_str_g(f_g_3.qname_g);
             K_STACK(k_sp + 5)->top = t1898;
-            bce_json_append_g_2608(t806.hdr, t806.stk, t807.data, t807.len);
+            bce_json_append_g_2609(t806.hdr, t806.stk, t807.data, t807.len);
             t1898 = K_STACK(k_sp + 5)->top;
             int64_t t808 = 8;
             k_memcpy(t1898, ((uint8_t *)k_str2735), (size_t)((t808) * 1));
@@ -54183,7 +54183,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
             body_out_g.len += t808;
             t810.hdr = (k_rhdr *)&body_out_g; t810.stk = K_STACK(k_sp + 5);
             K_STACK(k_sp + 5)->top = t1898;
-            bce_json_append_g_2608(t810.hdr, t810.stk, path_g.data, path_g.len);
+            bce_json_append_g_2609(t810.hdr, t810.stk, path_g.data, path_g.len);
             t1898 = K_STACK(k_sp + 5)->top;
             int64_t t811 = 8;
             k_memcpy(t1898, ((uint8_t *)k_str2737), (size_t)((t811) * 1));
@@ -54276,7 +54276,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                             t841.data = ((uint8_t *)k_str15); t841.len = 0;
                             t842 = t841;
                             t843.data = ((uint8_t *)k_str15); t843.len = 0;
-                            vsmt_sarif_append_result_g_2815(t833.hdr, t833.stk, t834, t836.data, t836.len, t838.data, t838.len, t839.data, t839.len, t840, t842.data, t842.len, t843.data, t843.len);
+                            vsmt_sarif_append_result_g_2816(t833.hdr, t833.stk, t834, t836.data, t836.len, t838.data, t838.len, t839.data, t839.len, t840, t842.data, t842.len, t843.data, t843.len);
                         }
                     }
                 }
@@ -54309,7 +54309,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                     }
                 }
                 K_STACK(k_sp + 5)->top = t1898;
-                bce_json_append_g_2608(t849.hdr, t849.stk, t850.data, t850.len);
+                bce_json_append_g_2609(t849.hdr, t849.stk, t850.data, t850.len);
                 t1898 = K_STACK(k_sp + 5)->top;
                 int64_t t854 = 8;
                 k_memcpy(t1898, ((uint8_t *)k_str2757), (size_t)((t854) * 1));
@@ -54321,7 +54321,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                 t857 = t856;
                 t858 = bce_check_kind_str_g(chk_g_2.kind_g);
                 K_STACK(k_sp + 5)->top = t1898;
-                bce_json_append_g_2608(t857.hdr, t857.stk, t858.data, t858.len);
+                bce_json_append_g_2609(t857.hdr, t857.stk, t858.data, t858.len);
                 t1898 = K_STACK(k_sp + 5)->top;
                 int64_t t859 = 8;
                 k_memcpy(t1898, ((uint8_t *)k_str2737), (size_t)((t859) * 1));
@@ -54343,7 +54343,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                 t865 = t864;
                 t866 = ast_str_g(chk_g_2.why_g);
                 K_STACK(k_sp + 5)->top = t1898;
-                bce_json_append_g_2608(t865.hdr, t865.stk, t866.data, t866.len);
+                bce_json_append_g_2609(t865.hdr, t865.stk, t866.data, t866.len);
                 t1898 = K_STACK(k_sp + 5)->top;
                 uint8_t t867 = 125;
                 *(uint8_t *)t1898 = t867;
@@ -54417,7 +54417,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                         t901.data = ((uint8_t *)k_str15); t901.len = 0;
                         t896 = t901;
                     }
-                    vsmt_sarif_append_result_g_2815(t873.hdr, t873.stk, t874, t881.data, t881.len, t887.data, t887.len, t888.data, t888.len, t889, t895.data, t895.len, t896.data, t896.len);
+                    vsmt_sarif_append_result_g_2816(t873.hdr, t873.stk, t874, t881.data, t881.len, t887.data, t887.len, t888.data, t888.len, t889, t895.data, t895.len, t896.data, t896.len);
                 }
                 L871:;
                 if ((uint8_t)((k_i64)((k_i64)(ob_cnt_g)) > (k_i64)(0))) {
@@ -54438,7 +54438,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                 t907 = t906;
                 t908 = vsmt_tier_str_g(sr_g.status_g);
                 K_STACK(k_sp + 5)->top = t1898;
-                bce_json_append_g_2608(t907.hdr, t907.stk, t908.data, t908.len);
+                bce_json_append_g_2609(t907.hdr, t907.stk, t908.data, t908.len);
                 t1898 = K_STACK(k_sp + 5)->top;
                 int64_t t909 = 10;
                 k_memcpy(t1898, ((uint8_t *)k_str2845), (size_t)((t909) * 1));
@@ -54448,7 +54448,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                 body_out_g.len += t909;
                 t911.hdr = (k_rhdr *)&body_out_g; t911.stk = K_STACK(k_sp + 5);
                 K_STACK(k_sp + 5)->top = t1898;
-                bce_json_append_g_2608(t911.hdr, t911.stk, solver_label_g.data, solver_label_g.len);
+                bce_json_append_g_2609(t911.hdr, t911.stk, solver_label_g.data, solver_label_g.len);
                 t1898 = K_STACK(k_sp + 5)->top;
                 int64_t t912 = 10;
                 k_memcpy(t1898, ((uint8_t *)k_str2846), (size_t)((t912) * 1));
@@ -54484,7 +54484,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                 if (t925 < 0 || t926 < t925 || t926 > t924) k_abort(K_E_SLICE, k_file32, 11010);
                 t927.data = (uint8_t *)(t923) + t925; t927.len = t926 - t925;
                 K_STACK(k_sp + 5)->top = t1898;
-                bce_json_append_g_2608(t922.hdr, t922.stk, t927.data, t927.len);
+                bce_json_append_g_2609(t922.hdr, t922.stk, t927.data, t927.len);
                 t1898 = K_STACK(k_sp + 5)->top;
                 int64_t t928 = 8;
                 k_memcpy(t1898, ((uint8_t *)k_str2848), (size_t)((t928) * 1));
@@ -54500,7 +54500,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                 if (t933 < 0 || t934 < t933 || t934 > t932) k_abort(K_E_SLICE, k_file32, 11012);
                 t935.data = (uint8_t *)(t931) + t933; t935.len = t934 - t933;
                 K_STACK(k_sp + 5)->top = t1898;
-                bce_json_append_g_2608(t930.hdr, t930.stk, t935.data, t935.len);
+                bce_json_append_g_2609(t930.hdr, t930.stk, t935.data, t935.len);
                 t1898 = K_STACK(k_sp + 5)->top;
                 int64_t t936 = 8;
                 k_memcpy(t1898, ((uint8_t *)k_str2737), (size_t)((t936) * 1));
@@ -54526,7 +54526,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                 if (t944 < 0 || t945 < t944 || t945 > t943) k_abort(K_E_SLICE, k_file32, 11016);
                 t946.data = (uint8_t *)(t942) + t944; t946.len = t945 - t944;
                 K_STACK(k_sp + 5)->top = t1898;
-                bce_json_append_g_2608(t941.hdr, t941.stk, t946.data, t946.len);
+                bce_json_append_g_2609(t941.hdr, t941.stk, t946.data, t946.len);
                 t1898 = K_STACK(k_sp + 5)->top;
                 if (!((uint8_t)(!((uint8_t)((uint8_t)(sr_g.status_g)) == (uint8_t)(1))))) goto L947;
                 if (!((uint8_t)(!((uint8_t)((uint8_t)(sr_g.status_g)) == (uint8_t)(7))))) goto L947;
@@ -54561,12 +54561,12 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                             t962 = detail_g;
                             t963 = 0;
                             t964.data = ((uint8_t *)k_str2852); t964.len = 8;
-                            t965 = sh_find_sub_g_2639(t962.data, t962.len, t963, t964.data, t964.len);
+                            t965 = sh_find_sub_g_2640(t962.data, t962.len, t963, t964.data, t964.len);
                             if ((uint8_t)((k_i64)((k_i64)(t965)) >= (k_i64)(0))) goto L961;
                             t966 = detail_g;
                             t967 = 0;
                             t968.data = ((uint8_t *)k_str100); t968.len = 6;
-                            t969 = sh_find_sub_g_2639(t966.data, t966.len, t967, t968.data, t968.len);
+                            t969 = sh_find_sub_g_2640(t966.data, t966.len, t967, t968.data, t968.len);
                             if (!((uint8_t)((k_i64)((k_i64)(t969)) >= (k_i64)(0)))) goto L960;
                             L961:;
                             {
@@ -54578,12 +54578,12 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                             t973 = detail_g;
                             t974 = 0;
                             t975.data = ((uint8_t *)k_str47); t975.len = 4;
-                            t976 = sh_find_sub_g_2639(t973.data, t973.len, t974, t975.data, t975.len);
+                            t976 = sh_find_sub_g_2640(t973.data, t973.len, t974, t975.data, t975.len);
                             if ((uint8_t)((k_i64)((k_i64)(t976)) >= (k_i64)(0))) goto L972;
                             t977 = detail_g;
                             t978 = 0;
                             t979.data = ((uint8_t *)k_str247); t979.len = 9;
-                            t980 = sh_find_sub_g_2639(t977.data, t977.len, t978, t979.data, t979.len);
+                            t980 = sh_find_sub_g_2640(t977.data, t977.len, t978, t979.data, t979.len);
                             if (!((uint8_t)((k_i64)((k_i64)(t980)) >= (k_i64)(0)))) goto L971;
                             L972:;
                             {
@@ -54600,7 +54600,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                             t983 = detail_g;
                             t984 = 0;
                             t985.data = ((uint8_t *)k_str47); t985.len = 4;
-                            t986 = sh_find_sub_g_2639(t983.data, t983.len, t984, t985.data, t985.len);
+                            t986 = sh_find_sub_g_2640(t983.data, t983.len, t984, t985.data, t985.len);
                             if ((uint8_t)((k_i64)((k_i64)(t986)) >= (k_i64)(0))) {
                                 t987.data = ((uint8_t *)k_str2856); t987.len = 68;
                                 t952 = t987;
@@ -54616,7 +54616,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                     }
                     L957:;
                     K_STACK(k_sp + 5)->top = t1898;
-                    bce_json_append_g_2608(t951.hdr, t951.stk, t952.data, t952.len);
+                    bce_json_append_g_2609(t951.hdr, t951.stk, t952.data, t952.len);
                     t1898 = K_STACK(k_sp + 5)->top;
                 }
                 L947:;
@@ -54635,7 +54635,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                     if (t995 < 0 || t996 < t995 || t996 > t994) k_abort(K_E_SLICE, k_file32, 11023);
                     t997.data = (uint8_t *)(t993) + t995; t997.len = t996 - t995;
                     K_STACK(k_sp + 5)->top = t1898;
-                    bce_json_append_g_2608(t992.hdr, t992.stk, t997.data, t997.len);
+                    bce_json_append_g_2609(t992.hdr, t992.stk, t997.data, t997.len);
                     t1898 = K_STACK(k_sp + 5)->top;
                 }
                 if ((uint8_t)(!((int8_t)((int8_t)(sr_g.replay_st_g)) == (int8_t)(0)))) {
@@ -54794,7 +54794,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                             t1051.data = ((uint8_t *)k_str15); t1051.len = 0;
                             t1052 = t1051;
                             t1053.data = ((uint8_t *)k_str15); t1053.len = 0;
-                            vsmt_sarif_append_result_g_2815(t1043.hdr, t1043.stk, t1044, t1046.data, t1046.len, t1048.data, t1048.len, t1049.data, t1049.len, t1050, t1052.data, t1052.len, t1053.data, t1053.len);
+                            vsmt_sarif_append_result_g_2816(t1043.hdr, t1043.stk, t1044, t1046.data, t1046.len, t1048.data, t1048.len, t1049.data, t1049.len, t1050, t1052.data, t1052.len, t1053.data, t1053.len);
                         }
                     }
                 }
@@ -54920,7 +54920,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                         t1108.data = ((uint8_t *)k_str15); t1108.len = 0;
                         t1103 = t1108;
                     }
-                    vsmt_sarif_append_result_g_2815(t1080.hdr, t1080.stk, t1081, t1088.data, t1088.len, t1094.data, t1094.len, t1095.data, t1095.len, t1096, t1102.data, t1102.len, t1103.data, t1103.len);
+                    vsmt_sarif_append_result_g_2816(t1080.hdr, t1080.stk, t1081, t1088.data, t1088.len, t1094.data, t1094.len, t1095.data, t1095.len, t1096, t1102.data, t1102.len, t1103.data, t1103.len);
                 }
                 L1078:;
                 int64_t t1109 = 3;
@@ -55118,7 +55118,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
         int64_t t1190 = t1188;
         t1191.data = t1187 + t1189; t1191.len = t1190 - t1189;
         t1192.hdr = (k_rhdr *)&freeze_bundle_g; t1192.stk = K_STACK(k_sp + 7);
-        vsmt_build_freeze_bundle_g_2631(t1186.data, t1186.len, t1191.data, t1191.len, t1192.hdr, t1192.stk, k_sp + 9);
+        vsmt_build_freeze_bundle_g_2632(t1186.data, t1186.len, t1191.data, t1191.len, t1192.hdr, t1192.stk, k_sp + 9);
     }
     L1180:;
     if ((uint8_t)((k_i64)((k_i64)((check_freeze_path_g.len))) > (k_i64)(0))) {
@@ -55128,7 +55128,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
         int64_t t1196 = t1194;
         t1197.data = (uint8_t *)(t1193) + t1195; t1197.len = t1196 - t1195;
         t1198.hdr = (k_rhdr *)&freeze_errs_g; t1198.stk = K_STACK(k_sp + 8);
-        uint8_t t1199 = vsmt_check_freeze_lock_g_2823(check_freeze_path_g.data, check_freeze_path_g.len, t1197.data, t1197.len, t1198.hdr, t1198.stk, k_sp + 9);
+        uint8_t t1199 = vsmt_check_freeze_lock_g_2824(check_freeze_path_g.data, check_freeze_path_g.len, t1197.data, t1197.len, t1198.hdr, t1198.stk, k_sp + 9);
         freeze_ok_g = t1199;
     }
     uint8_t bmc_written_g = 0;
@@ -55169,7 +55169,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                 t1213 = t1212;
                 t1214.data = ((uint8_t *)k_str2872); t1214.len = 15;
                 t1215.hdr = (k_rhdr *)&bmc_p_g; t1215.stk = K_STACK(k_sp + 11);
-                fs_join_path_g_2624(t1213.data, t1213.len, t1214.data, t1214.len, t1215.hdr, t1215.stk);
+                fs_join_path_g_2625(t1213.data, t1213.len, t1214.data, t1214.len, t1215.hdr, t1215.stk);
             }
         }
         if ((uint8_t)((k_i64)((k_i64)(((bmc_p_g.len)))) > (k_i64)(0))) {
@@ -55195,7 +55195,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                 if (!(ok_w_g)) goto L1227;
                 t1228.data = ((uint8_t *)k_str2873); t1228.len = 4;
                 t1229.hdr = (k_rhdr *)&cbmc_path_g; t1229.stk = K_STACK(k_sp + 13);
-                uint8_t t1230 = vsmt_find_solver_g_2835(t1228.data, t1228.len, t1229.hdr, t1229.stk, k_sp + 14);
+                uint8_t t1230 = vsmt_find_solver_g_2836(t1228.data, t1228.len, t1229.hdr, t1229.stk, k_sp + 14);
                 if (!(t1230)) goto L1227;
                 {
                     uint8_t *t1917 = K_STACK(k_sp + 9)->top;
@@ -55310,7 +55310,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                     int64_t t1279 = t1277;
                     t1280.data = (uint8_t *)(t1276) + t1278; t1280.len = t1279 - t1278;
                     t1281.hdr = (k_rhdr *)&b_out_g; t1281.stk = K_STACK(k_sp + 16);
-                    t1282 = fs_run_proc_capture_g_2754(t1280.data, t1280.len, k_add_i64((k_i64)(opts_g.timeout_ms_g), 5000, k_file32, 11166), 32768, t1281.hdr, t1281.stk, &bfl_g, k_sp + 17);
+                    t1282 = fs_run_proc_capture_g_2755(t1280.data, t1280.len, k_add_i64((k_i64)(opts_g.timeout_ms_g), 5000, k_file32, 11166), 32768, t1281.hdr, t1281.stk, &bfl_g, k_sp + 17);
                     brc_g = t1282;
                     if (!((uint8_t)(!((k_i64)((k_i64)((k_i64)((k_i64)((k_i64)(bfl_g)) & (k_i64)(1)))) == (k_i64)(0))))) goto L1283;
                     if (!((uint8_t)((k_i64)((k_i64)((k_i64)((k_i64)((k_i64)(bfl_g)) & (k_i64)(2)))) == (k_i64)(0)))) goto L1283;
@@ -55376,7 +55376,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
             int64_t t1301 = 0;
             int64_t t1302 = t1300;
             t1303.data = (uint8_t *)(t1299) + t1301; t1303.len = t1302 - t1301;
-            fs_remove_all_g_2626(t1303.data, t1303.len, k_sp + 13);
+            fs_remove_all_g_2627(t1303.data, t1303.len, k_sp + 13);
         }
         K_STACK(k_sp + 12)->top = bmc_tmp_g.base;
         K_STACK(k_sp + 11)->top = bmc_p_g.base;
@@ -55445,7 +55445,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
         int64_t t1320 = 0;
         int64_t t1321 = t1319;
         t1322.data = (uint8_t *)(t1318) + t1320; t1322.len = t1321 - t1320;
-        uint8_t t1323 = fs_write_making_dirs_g_2784(freeze_path_g.data, freeze_path_g.len, t1322.data, t1322.len, k_sp + 11);
+        uint8_t t1323 = fs_write_making_dirs_g_2785(freeze_path_g.data, freeze_path_g.len, t1322.data, t1322.len, k_sp + 11);
         if (t1323) {
             freeze_written_g = 1;
         } else {
@@ -55513,7 +55513,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
         int64_t t1346 = 0;
         int64_t t1347 = t1345;
         t1348.data = (uint8_t *)(t1344) + t1346; t1348.len = t1347 - t1346;
-        uint8_t t1349 = fs_write_making_dirs_g_2784(sarif_path_g.data, sarif_path_g.len, t1348.data, t1348.len, k_sp + 12);
+        uint8_t t1349 = fs_write_making_dirs_g_2785(sarif_path_g.data, sarif_path_g.len, t1348.data, t1348.len, k_sp + 12);
         sarif_written_g = t1349;
         K_STACK(k_sp + 11)->top = t1923;
         K_STACK(k_sp + 11)->top = sarif_g.base;
@@ -55664,7 +55664,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
         payload_g.len += t1406;
         t1408.hdr = (k_rhdr *)&payload_g; t1408.stk = K_STACK(k_sp + 14);
         K_STACK(k_sp + 14)->top = t1924;
-        bce_json_append_g_2608(t1408.hdr, t1408.stk, solver_label_g.data, solver_label_g.len);
+        bce_json_append_g_2609(t1408.hdr, t1408.stk, solver_label_g.data, solver_label_g.len);
         t1924 = K_STACK(k_sp + 14)->top;
         int64_t t1409 = 17;
         k_memcpy(t1924, ((uint8_t *)k_str2884), (size_t)((t1409) * 1));
@@ -55679,7 +55679,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
         int64_t t1415 = t1413;
         t1416.data = (uint8_t *)(t1412) + t1414; t1416.len = t1415 - t1414;
         K_STACK(k_sp + 14)->top = t1924;
-        bce_json_append_g_2642(t1411.hdr, t1411.stk, t1416.data, t1416.len);
+        bce_json_append_g_2643(t1411.hdr, t1411.stk, t1416.data, t1416.len);
         t1924 = K_STACK(k_sp + 14)->top;
         int64_t t1417 = 20;
         k_memcpy(t1924, ((uint8_t *)k_str2885), (size_t)((t1417) * 1));
@@ -55694,7 +55694,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
         int64_t t1423 = t1421;
         t1424.data = (uint8_t *)(t1420) + t1422; t1424.len = t1423 - t1422;
         K_STACK(k_sp + 14)->top = t1924;
-        bce_json_append_g_2642(t1419.hdr, t1419.stk, t1424.data, t1424.len);
+        bce_json_append_g_2643(t1419.hdr, t1419.stk, t1424.data, t1424.len);
         t1924 = K_STACK(k_sp + 14)->top;
         int64_t t1425 = 30;
         k_memcpy(t1924, ((uint8_t *)k_str2886), (size_t)((t1425) * 1));
@@ -55758,7 +55758,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
             t1445 = (k_i64)((((k_u32 *)((sel_fns_g.base)))[fi_c_g]));
             t1446 = ast_str_g((*(AstFn_g *)(((K_GL->g_ast_fns_g.base) + K_IDX((int64_t)(t1445), (K_GL->g_ast_fns_g.len), k_file32, 11253) * 233))).qname_g);
             K_STACK(k_sp + 14)->top = t1924;
-            bce_json_append_g_2608(t1444.hdr, t1444.stk, t1446.data, t1446.len);
+            bce_json_append_g_2609(t1444.hdr, t1444.stk, t1446.data, t1446.len);
             t1924 = K_STACK(k_sp + 14)->top;
             fi_c_g = k_add_i64(fi_c_g, 1, k_file32, 11254);
         }
@@ -55811,7 +55811,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
         int64_t t1471 = t1469;
         t1472.data = (uint8_t *)(t1468) + t1470; t1472.len = t1471 - t1470;
         K_STACK(k_sp + 16)->top = t1925;
-        bce_json_append_g_2642(t1467.hdr, t1467.stk, t1472.data, t1472.len);
+        bce_json_append_g_2643(t1467.hdr, t1467.stk, t1472.data, t1472.len);
         t1925 = K_STACK(k_sp + 16)->top;
         int64_t t1473 = 2;
         k_memcpy(t1925, ((uint8_t *)k_str2415), (size_t)((t1473) * 1));
@@ -55824,7 +55824,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
         int64_t t1477 = 0;
         int64_t t1478 = t1476;
         t1479.data = (uint8_t *)(t1475) + t1477; t1479.len = t1478 - t1477;
-        uint8_t t1480 = fs_write_making_dirs_g_2784(cert_path_g.data, cert_path_g.len, t1479.data, t1479.len, k_sp + 17);
+        uint8_t t1480 = fs_write_making_dirs_g_2785(cert_path_g.data, cert_path_g.len, t1479.data, t1479.len, k_sp + 17);
         cert_written_g = t1480;
         K_STACK(k_sp + 14)->top = t1924;
         K_STACK(k_sp + 16)->top = t1925;
@@ -55871,7 +55871,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
         if (K_UNLIKELY(t1492 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t1492);
         out_g.stk->top += t1492;
         out_g.hdr->len += t1491;
-        bce_json_append_g_2608(out_g.hdr, out_g.stk, solver_label_g.data, solver_label_g.len);
+        bce_json_append_g_2609(out_g.hdr, out_g.stk, solver_label_g.data, solver_label_g.len);
         int64_t t1493 = 30;
         k_memcpy(out_g.stk->top, ((uint8_t *)k_str2886), (size_t)((t1493) * 1));
         uint64_t t1494 = (uint64_t)((t1493) * 1);
@@ -55979,7 +55979,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
             if (K_UNLIKELY(t1522 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t1522);
             out_g.stk->top += t1522;
             out_g.hdr->len += t1521;
-            bce_json_append_g_2608(out_g.hdr, out_g.stk, solver_label_g.data, solver_label_g.len);
+            bce_json_append_g_2609(out_g.hdr, out_g.stk, solver_label_g.data, solver_label_g.len);
             uint8_t t1523 = 125;
             *(uint8_t *)out_g.stk->top = t1523;
             uint64_t t1524 = (uint64_t)(1);
@@ -56060,7 +56060,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                 t1548 = out_g;
                 t1549 = (k_i64)(pe_g.fn_id_g);
                 t1550 = ast_str_g((*(AstFn_g *)(((K_GL->g_ast_fns_g.base) + K_IDX((int64_t)(t1549), (K_GL->g_ast_fns_g.len), k_file32, 11339) * 233))).qname_g);
-                bce_json_append_g_2608(t1548.hdr, t1548.stk, t1550.data, t1550.len);
+                bce_json_append_g_2609(t1548.hdr, t1548.stk, t1550.data, t1550.len);
                 int64_t t1551 = 8;
                 k_memcpy(out_g.stk->top, ((uint8_t *)k_str2737), (size_t)((t1551) * 1));
                 uint64_t t1552 = (uint64_t)((t1551) * 1);
@@ -56076,7 +56076,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                 out_g.hdr->len += t1553;
                 t1555 = out_g;
                 t1556 = vsmt_tier_str_g(pe_g.tier_g);
-                bce_json_append_g_2608(t1555.hdr, t1555.stk, t1556.data, t1556.len);
+                bce_json_append_g_2609(t1555.hdr, t1555.stk, t1556.data, t1556.len);
                 int64_t t1557 = 14;
                 k_memcpy(out_g.stk->top, ((uint8_t *)k_str2907), (size_t)((t1557) * 1));
                 uint64_t t1558 = (uint64_t)((t1557) * 1);
@@ -56189,7 +56189,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
             if (K_UNLIKELY(t1594 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t1594);
             out_g.stk->top += t1594;
             out_g.hdr->len += t1593;
-            bce_json_append_g_2608(out_g.hdr, out_g.stk, freeze_path_g.data, freeze_path_g.len);
+            bce_json_append_g_2609(out_g.hdr, out_g.stk, freeze_path_g.data, freeze_path_g.len);
         }
         if (sarif_written_g) {
             int64_t t1595 = 17;
@@ -56198,7 +56198,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
             if (K_UNLIKELY(t1596 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t1596);
             out_g.stk->top += t1596;
             out_g.hdr->len += t1595;
-            bce_json_append_g_2608(out_g.hdr, out_g.stk, sarif_path_g.data, sarif_path_g.len);
+            bce_json_append_g_2609(out_g.hdr, out_g.stk, sarif_path_g.data, sarif_path_g.len);
         }
         if (cert_written_g) {
             int64_t t1597 = 22;
@@ -56207,7 +56207,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
             if (K_UNLIKELY(t1598 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t1598);
             out_g.stk->top += t1598;
             out_g.hdr->len += t1597;
-            bce_json_append_g_2608(out_g.hdr, out_g.stk, cert_path_g.data, cert_path_g.len);
+            bce_json_append_g_2609(out_g.hdr, out_g.stk, cert_path_g.data, cert_path_g.len);
         }
         if ((uint8_t)((k_i64)((k_i64)(((K_GL->g_sh_verify_emit_smt2_g.len)))) > (k_i64)(0))) {
             int64_t t1599 = 16;
@@ -56245,7 +56245,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                 if (K_UNLIKELY(t1609 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t1609);
                 out_g.stk->top += t1609;
                 out_g.hdr->len += t1608;
-                bce_json_append_g_2608(out_g.hdr, out_g.stk, emit_bmc_path_g.data, emit_bmc_path_g.len);
+                bce_json_append_g_2609(out_g.hdr, out_g.stk, emit_bmc_path_g.data, emit_bmc_path_g.len);
             }
             L1607:;
             if (opts_g.bmc_mode_g) {
@@ -56260,7 +56260,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                 int64_t t1614 = 0;
                 int64_t t1615 = t1613;
                 t1616.data = (uint8_t *)(t1612) + t1614; t1616.len = t1615 - t1614;
-                bce_json_append_g_2642(out_g.hdr, out_g.stk, t1616.data, t1616.len);
+                bce_json_append_g_2643(out_g.hdr, out_g.stk, t1616.data, t1616.len);
                 int64_t t1617 = 12;
                 k_memcpy(out_g.stk->top, ((uint8_t *)k_str2924), (size_t)((t1617) * 1));
                 uint64_t t1618 = (uint64_t)((t1617) * 1);
@@ -56280,7 +56280,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
                         t1620 = t1623;
                     }
                 }
-                bce_json_append_g_2608(t1619.hdr, t1619.stk, t1620.data, t1620.len);
+                bce_json_append_g_2609(t1619.hdr, t1619.stk, t1620.data, t1620.len);
             }
         }
         L1601:;
@@ -56295,7 +56295,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
         int64_t t1628 = 0;
         int64_t t1629 = t1627;
         t1630.data = (uint8_t *)(t1626) + t1628; t1630.len = t1629 - t1628;
-        bce_json_append_g_2642(out_g.hdr, out_g.stk, t1630.data, t1630.len);
+        bce_json_append_g_2643(out_g.hdr, out_g.stk, t1630.data, t1630.len);
         int64_t t1631 = 16;
         k_memcpy(out_g.stk->top, ((uint8_t *)k_str2929), (size_t)((t1631) * 1));
         uint64_t t1632 = (uint64_t)((t1631) * 1);
@@ -56324,7 +56324,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
             out_g.hdr->len += t1639;
             t1641 = out_g;
             t1642 = ast_str_g(ef_g.qname_g);
-            bce_json_append_g_2608(t1641.hdr, t1641.stk, t1642.data, t1642.len);
+            bce_json_append_g_2609(t1641.hdr, t1641.stk, t1642.data, t1642.len);
             int64_t t1643 = 8;
             k_memcpy(out_g.stk->top, ((uint8_t *)k_str2737), (size_t)((t1643) * 1));
             uint64_t t1644 = (uint64_t)((t1643) * 1);
@@ -57002,7 +57002,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
             int64_t t1892 = 0;
             int64_t t1893 = t1891;
             t1894.data = (uint8_t *)(t1890) + t1892; t1894.len = t1893 - t1892;
-            fs_remove_all_g_2626(t1894.data, t1894.len, k_sp + 11);
+            fs_remove_all_g_2627(t1894.data, t1894.len, k_sp + 11);
         }
         L1889:;
     }
@@ -57017,7 +57017,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_scope_g_2612(k_rhdr *out_g_hdr, k_stack 
     return t1895;
 }
 
-K_SHARD_FN uint8_t vsmt_find_solver_g_2613(void *requested_g_data, int64_t requested_g_len, k_rhdr *out_path_g_hdr, k_stack *out_path_g_stk, int64_t k_sp) {
+K_SHARD_FN uint8_t vsmt_find_solver_g_2614(void *requested_g_data, int64_t requested_g_len, k_rhdr *out_path_g_hdr, k_stack *out_path_g_stk, int64_t k_sp) {
     sl_u8 requested_g; requested_g.data = requested_g_data; requested_g.len = requested_g_len;
     k_rref out_path_g; out_path_g.hdr = out_path_g_hdr; out_path_g.stk = out_path_g_stk;
     sl_u8 req_g;
@@ -57115,7 +57115,7 @@ K_SHARD_FN uint8_t vsmt_find_solver_g_2613(void *requested_g_data, int64_t reque
         t25.data = (uint8_t *)(t21) + t23; t25.len = t24 - t23;
         out_path_g.stk->top = t52;
         out_path_g.hdr->len = t53;
-        uint8_t t26 = fs_find_on_path_in_g_2615(name_g.data, name_g.len, t25.data, t25.len, out_path_g.hdr, out_path_g.stk, k_sp + 1);
+        uint8_t t26 = fs_find_on_path_in_g_2616(name_g.data, name_g.len, t25.data, t25.len, out_path_g.hdr, out_path_g.stk, k_sp + 1);
         t52 = out_path_g.stk->top;
         t53 = out_path_g.hdr->len;
         if (!(t26)) {
@@ -57203,7 +57203,7 @@ K_SHARD_FN uint8_t vsmt_find_solver_g_2613(void *requested_g_data, int64_t reque
     return t51;
 }
 
-K_SHARD_FN uint8_t fs_find_on_path_in_g_2615(void *name_g_data, int64_t name_g_len, void *pathenv_g_data, int64_t pathenv_g_len, k_rhdr *out_g_hdr, k_stack *out_g_stk, int64_t k_sp) {
+K_SHARD_FN uint8_t fs_find_on_path_in_g_2616(void *name_g_data, int64_t name_g_len, void *pathenv_g_data, int64_t pathenv_g_len, k_rhdr *out_g_hdr, k_stack *out_g_stk, int64_t k_sp) {
     sl_u8 name_g; name_g.data = name_g_data; name_g.len = name_g_len;
     sl_u8 pathenv_g; pathenv_g.data = pathenv_g_data; pathenv_g.len = pathenv_g_len;
     k_rref out_g; out_g.hdr = out_g_hdr; out_g.stk = out_g_stk;
@@ -57698,7 +57698,7 @@ K_SHARD_FN uint8_t fs_make_temp_dir_g(void *prefix_g_data, int64_t prefix_g_len,
             cand_g.base = K_STACK(k_sp + 1)->top; cand_g.len = 0;
             cand_g.len = 0;
             t21.hdr = (k_rhdr *)&cand_g; t21.stk = K_STACK(k_sp + 1);
-            fs_join_path_g_2624(parent_g.data, parent_g.len, prefix_g_2.data, prefix_g_2.len, t21.hdr, t21.stk);
+            fs_join_path_g_2625(parent_g.data, parent_g.len, prefix_g_2.data, prefix_g_2.len, t21.hdr, t21.stk);
             t23 = 0;
             t24 = 8;
             uint8_t *t57 = K_STACK(k_sp + 1)->top;
@@ -57762,7 +57762,7 @@ K_SHARD_FN uint8_t fs_make_temp_dir_g(void *prefix_g_data, int64_t prefix_g_len,
     return t4;
 }
 
-K_SHARD_FN void fs_join_path_g_2624(void *dir_g_data, int64_t dir_g_len, void *name_g_data, int64_t name_g_len, k_rhdr *out_g_hdr, k_stack *out_g_stk) {
+K_SHARD_FN void fs_join_path_g_2625(void *dir_g_data, int64_t dir_g_len, void *name_g_data, int64_t name_g_len, k_rhdr *out_g_hdr, k_stack *out_g_stk) {
     sl_u8 dir_g; dir_g.data = dir_g_data; dir_g.len = dir_g_len;
     sl_u8 name_g; name_g.data = name_g_data; name_g.len = name_g_len;
     k_rref out_g; out_g.hdr = out_g_hdr; out_g.stk = out_g_stk;
@@ -57825,7 +57825,7 @@ K_SHARD_FN void fs_join_path_g_2624(void *dir_g_data, int64_t dir_g_len, void *n
     return;
 }
 
-K_SHARD_FN void fs_remove_all_g_2626(void *__restrict root_g_data, int64_t root_g_len, int64_t k_sp) {
+K_SHARD_FN void fs_remove_all_g_2627(void *__restrict root_g_data, int64_t root_g_len, int64_t k_sp) {
     sl_u8 root_g; root_g.data = root_g_data; root_g.len = root_g_len;
     k_i32 rk_g;
     sl_u8 t0;
@@ -57991,7 +57991,7 @@ K_SHARD_FN void fs_remove_all_g_2626(void *__restrict root_g_data, int64_t root_
                     int64_t t41 = end_g;
                     t42.data = (uint8_t *)(t38) + t40; t42.len = t41 - t40;
                     t43.hdr = (k_rhdr *)&child_g; t43.stk = K_STACK(k_sp + 6);
-                    fs_join_path_g_2624(t37.data, t37.len, t42.data, t42.len, t43.hdr, t43.stk);
+                    fs_join_path_g_2625(t37.data, t37.len, t42.data, t42.len, t43.hdr, t43.stk);
                     uint8_t *t44 = (child_g.base);
                     int64_t t45 = (child_g.len);
                     int64_t t46 = 0;
@@ -58077,7 +58077,7 @@ K_SHARD_FN void fs_remove_all_g_2626(void *__restrict root_g_data, int64_t root_
     return;
 }
 
-K_SHARD_FN void vsmt_build_freeze_bundle_g_2631(void *sel_fns_g_data, int64_t sel_fns_g_len, void *prog_ffi_g_data, int64_t prog_ffi_g_len, k_rhdr *out_g_hdr, k_stack *out_g_stk, int64_t k_sp) {
+K_SHARD_FN void vsmt_build_freeze_bundle_g_2632(void *sel_fns_g_data, int64_t sel_fns_g_len, void *prog_ffi_g_data, int64_t prog_ffi_g_len, k_rhdr *out_g_hdr, k_stack *out_g_stk, int64_t k_sp) {
     sl_u32 sel_fns_g; sel_fns_g.data = sel_fns_g_data; sel_fns_g.len = sel_fns_g_len;
     sl_u32 prog_ffi_g; prog_ffi_g.data = prog_ffi_g_data; prog_ffi_g.len = prog_ffi_g_len;
     k_rref out_g; out_g.hdr = out_g_hdr; out_g.stk = out_g_stk;
@@ -58172,7 +58172,7 @@ K_SHARD_FN void vsmt_build_freeze_bundle_g_2631(void *sel_fns_g_data, int64_t se
                 }
                 t19.hdr = (k_rhdr *)&inv_t_g; t19.stk = K_STACK(k_sp + 0);
                 K_STACK(k_sp + 0)->top = t86;
-                bce_expr_text_into_g_2122(t19.hdr, t19.stk, iv_g.expr_g);
+                bce_expr_text_into_g_2123(t19.hdr, t19.stk, iv_g.expr_g);
                 t86 = K_STACK(k_sp + 0)->top;
                 ii_g = k_add_u32(ii_g, 1);
             }
@@ -58510,7 +58510,7 @@ K_SHARD_FN void vsmt_build_fn_record_g(k_u32 fid_g, k_rhdr *out_g_hdr, k_stack *
         }
         t49.hdr = (k_rhdr *)&payload_g; t49.stk = K_STACK(k_sp + 1);
         K_STACK(k_sp + 1)->top = t97;
-        bce_expr_text_into_g_2122(t49.hdr, t49.stk, ct_g.expr_g);
+        bce_expr_text_into_g_2123(t49.hdr, t49.stk, ct_g.expr_g);
         t97 = K_STACK(k_sp + 1)->top;
         ci_g = k_add_u32(ci_g, 1);
     }
@@ -58524,7 +58524,7 @@ K_SHARD_FN void vsmt_build_fn_record_g(k_u32 fid_g, k_rhdr *out_g_hdr, k_stack *
         payload_g.len += t50;
         t52.hdr = (k_rhdr *)&payload_g; t52.stk = K_STACK(k_sp + 1);
         K_STACK(k_sp + 1)->top = t97;
-        bce_expr_text_into_g_2122(t52.hdr, t52.stk, f_g.decreases_g);
+        bce_expr_text_into_g_2123(t52.hdr, t52.stk, f_g.decreases_g);
         t97 = K_STACK(k_sp + 1)->top;
     }
     hex_g.base = K_STACK(k_sp + 2)->top; hex_g.len = 0;
@@ -58619,7 +58619,7 @@ K_SHARD_FN void vsmt_build_fn_record_g(k_u32 fid_g, k_rhdr *out_g_hdr, k_stack *
     return;
 }
 
-K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_cert_offline_g_2636(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *cert_path_g_data, int64_t cert_path_g_len, void *freeze_bundle_g_data, int64_t freeze_bundle_g_len, uint8_t json_mode_g, int64_t k_sp) {
+K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_cert_offline_g_2637(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *cert_path_g_data, int64_t cert_path_g_len, void *freeze_bundle_g_data, int64_t freeze_bundle_g_len, uint8_t json_mode_g, int64_t k_sp) {
     k_rref out_g; out_g.hdr = out_g_hdr; out_g.stk = out_g_stk;
     sl_u8 cert_path_g; cert_path_g.data = cert_path_g_data; cert_path_g.len = cert_path_g_len;
     sl_u8 freeze_bundle_g; freeze_bundle_g.data = freeze_bundle_g_data; freeze_bundle_g.len = freeze_bundle_g_len;
@@ -58832,7 +58832,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_cert_offline_g_2636(k_rhdr *out_g_hdr, k
     cert_sig_got_g.base = K_STACK(k_sp + 5)->top; cert_sig_got_g.len = 0;
     cert_sig_got_g.len = 0;
     t52.hdr = (k_rhdr *)&cbuf_g; t52.stk = K_STACK(k_sp + 3);
-    uint8_t t53 = fs_read_source_g_2637(cert_path_g.data, cert_path_g.len, t52.hdr, t52.stk, k_sp + 6);
+    uint8_t t53 = fs_read_source_g_2638(cert_path_g.data, cert_path_g.len, t52.hdr, t52.stk, k_sp + 6);
     if (!(t53)) goto L51;
     if (!((uint8_t)((k_i64)((k_i64)(((cbuf_g.len)))) == (k_i64)(0)))) goto L50;
     L51:;
@@ -58858,7 +58858,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_cert_offline_g_2636(k_rhdr *out_g_hdr, k
         int64_t t61 = 0;
         int64_t t62 = t60;
         t63.data = (uint8_t *)(t59) + t61; t63.len = t62 - t61;
-        t64 = sh_find_sub_g_2639(t63.data, t63.len, 0, p_key_g.data, p_key_g.len);
+        t64 = sh_find_sub_g_2640(t63.data, t63.len, 0, p_key_g.data, p_key_g.len);
         pi_g = t64;
         if ((uint8_t)((k_i64)((k_i64)(pi_g)) >= (k_i64)(0))) {
             uint8_t *t65 = (cbuf_g.base);
@@ -58866,7 +58866,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_cert_offline_g_2636(k_rhdr *out_g_hdr, k
             int64_t t67 = 0;
             int64_t t68 = t66;
             t69.data = (uint8_t *)(t65) + t67; t69.len = t68 - t67;
-            t70 = sh_find_sub_g_2639(t69.data, t69.len, k_add_i64((k_i64)(pi_g), (p_key_g.len), k_file32, 10325), s_key_g.data, s_key_g.len);
+            t70 = sh_find_sub_g_2640(t69.data, t69.len, k_add_i64((k_i64)(pi_g), (p_key_g.len), k_file32, 10325), s_key_g.data, s_key_g.len);
             si_g = t70;
         } else {
             si_g = -1;
@@ -58999,7 +58999,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_cert_offline_g_2636(k_rhdr *out_g_hdr, k
                     t122 = payload_s_g;
                     t123 = 0;
                     t124.data = ((uint8_t *)k_str3001); t124.len = 30;
-                    t125 = sh_find_sub_g_2639(t122.data, t122.len, t123, t124.data, t124.len);
+                    t125 = sh_find_sub_g_2640(t122.data, t122.len, t123, t124.data, t124.len);
                     if ((uint8_t)((k_i64)((k_i64)(t125)) < (k_i64)(0))) {
                         uint8_t *t236 = K_STACK(k_sp + 4)->top;
                         int64_t t126 = 36;
@@ -59015,7 +59015,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_cert_offline_g_2636(k_rhdr *out_g_hdr, k
                         int64_t t130 = 0;
                         int64_t t131 = t129;
                         t132.data = (uint8_t *)(t128) + t130; t132.len = t131 - t130;
-                        t133 = sh_find_sub_g_2640(payload_s_g.data, payload_s_g.len, 0, t132.data, t132.len);
+                        t133 = sh_find_sub_g_2641(payload_s_g.data, payload_s_g.len, 0, t132.data, t132.len);
                         if ((uint8_t)((k_i64)((k_i64)(t133)) < (k_i64)(0))) {
                             uint8_t *t237 = K_STACK(k_sp + 4)->top;
                             int64_t t134 = 65;
@@ -59031,7 +59031,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_cert_offline_g_2636(k_rhdr *out_g_hdr, k
                             int64_t t138 = 0;
                             int64_t t139 = t137;
                             t140.data = (uint8_t *)(t136) + t138; t140.len = t139 - t138;
-                            t141 = sh_find_sub_g_2640(payload_s_g.data, payload_s_g.len, 0, t140.data, t140.len);
+                            t141 = sh_find_sub_g_2641(payload_s_g.data, payload_s_g.len, 0, t140.data, t140.len);
                             if ((uint8_t)((k_i64)((k_i64)(t141)) < (k_i64)(0))) {
                                 uint8_t *t238 = K_STACK(k_sp + 4)->top;
                                 int64_t t142 = 79;
@@ -59105,7 +59105,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_cert_offline_g_2636(k_rhdr *out_g_hdr, k
         if (K_UNLIKELY(t161 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t161);
         out_g.stk->top += t161;
         out_g.hdr->len += t160;
-        bce_json_append_g_2608(out_g.hdr, out_g.stk, cert_path_g.data, cert_path_g.len);
+        bce_json_append_g_2609(out_g.hdr, out_g.stk, cert_path_g.data, cert_path_g.len);
         int64_t t162 = 17;
         k_memcpy(out_g.stk->top, ((uint8_t *)k_str2884), (size_t)((t162) * 1));
         uint64_t t163 = (uint64_t)((t162) * 1);
@@ -59117,7 +59117,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_cert_offline_g_2636(k_rhdr *out_g_hdr, k
         int64_t t166 = 0;
         int64_t t167 = t165;
         t168.data = (uint8_t *)(t164) + t166; t168.len = t167 - t166;
-        bce_json_append_g_2642(out_g.hdr, out_g.stk, t168.data, t168.len);
+        bce_json_append_g_2643(out_g.hdr, out_g.stk, t168.data, t168.len);
         int64_t t169 = 20;
         k_memcpy(out_g.stk->top, ((uint8_t *)k_str2885), (size_t)((t169) * 1));
         uint64_t t170 = (uint64_t)((t169) * 1);
@@ -59129,7 +59129,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_cert_offline_g_2636(k_rhdr *out_g_hdr, k
         int64_t t173 = 0;
         int64_t t174 = t172;
         t175.data = (uint8_t *)(t171) + t173; t175.len = t174 - t173;
-        bce_json_append_g_2642(out_g.hdr, out_g.stk, t175.data, t175.len);
+        bce_json_append_g_2643(out_g.hdr, out_g.stk, t175.data, t175.len);
         if ((uint8_t)((k_i64)((k_i64)(((cert_sig_got_g.len)))) > (k_i64)(0))) {
             int64_t t176 = 22;
             k_memcpy(out_g.stk->top, ((uint8_t *)k_str2891), (size_t)((t176) * 1));
@@ -59142,7 +59142,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_cert_offline_g_2636(k_rhdr *out_g_hdr, k
             int64_t t180 = 0;
             int64_t t181 = t179;
             t182.data = (uint8_t *)(t178) + t180; t182.len = t181 - t180;
-            bce_json_append_g_2642(out_g.hdr, out_g.stk, t182.data, t182.len);
+            bce_json_append_g_2643(out_g.hdr, out_g.stk, t182.data, t182.len);
         }
         if ((uint8_t)(!ok_cert_g)) {
             int64_t t183 = 9;
@@ -59156,7 +59156,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_cert_offline_g_2636(k_rhdr *out_g_hdr, k
             int64_t t187 = 0;
             int64_t t188 = t186;
             t189.data = (uint8_t *)(t185) + t187; t189.len = t188 - t187;
-            bce_json_append_g_2642(out_g.hdr, out_g.stk, t189.data, t189.len);
+            bce_json_append_g_2643(out_g.hdr, out_g.stk, t189.data, t189.len);
         }
         int64_t t190 = 2;
         k_memcpy(out_g.stk->top, ((uint8_t *)k_str2415), (size_t)((t190) * 1));
@@ -59268,7 +59268,7 @@ K_SHARD_FN K_NOINLINE k_i64 vsmt_verify_cert_offline_g_2636(k_rhdr *out_g_hdr, k
     return t227;
 }
 
-K_SHARD_FN uint8_t fs_read_source_g_2637(void *path_g_data, int64_t path_g_len, k_rhdr *out_g_hdr, k_stack *out_g_stk, int64_t k_sp) {
+K_SHARD_FN uint8_t fs_read_source_g_2638(void *path_g_data, int64_t path_g_len, k_rhdr *out_g_hdr, k_stack *out_g_stk, int64_t k_sp) {
     sl_u8 path_g; path_g.data = path_g_data; path_g.len = path_g_len;
     k_rref out_g; out_g.hdr = out_g_hdr; out_g.stk = out_g_stk;
     k_rhdr raw_g;
@@ -59340,7 +59340,7 @@ K_SHARD_FN uint8_t fs_read_source_g_2637(void *path_g_data, int64_t path_g_len, 
     return t23;
 }
 
-K_SHARD_FN void bce_json_append_g_2642(k_rhdr *__restrict out_g_hdr, k_stack *out_g_stk, void *__restrict s_g_data, int64_t s_g_len) {
+K_SHARD_FN void bce_json_append_g_2643(k_rhdr *__restrict out_g_hdr, k_stack *out_g_stk, void *__restrict s_g_data, int64_t s_g_len) {
     k_rref out_g; out_g.hdr = out_g_hdr; out_g.stk = out_g_stk;
     sl_u8 s_g; s_g.data = s_g_data; s_g.len = s_g_len;
     k_i64 i_g;

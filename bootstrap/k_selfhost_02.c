@@ -12504,12 +12504,12 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
                     {
                         out_g.stk->top = t650;
                         out_g.hdr->len = t651;
-                        sh_json_key_g_1862(out_g.hdr, out_g.stk, 0, key_g.data, key_g.len);
+                        sh_json_key_g_1863(out_g.hdr, out_g.stk, 0, key_g.data, key_g.len);
                         t650 = out_g.stk->top;
                         t651 = out_g.hdr->len;
                         out_g.stk->top = t650;
                         out_g.hdr->len = t651;
-                        sh_append_json_quoted_g_1863(out_g.hdr, out_g.stk, val_g.data, val_g.len);
+                        sh_append_json_quoted_g_1864(out_g.hdr, out_g.stk, val_g.data, val_g.len);
                         t650 = out_g.stk->top;
                         t651 = out_g.hdr->len;
                     }
@@ -12520,7 +12520,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
                     t29 = ast_str_g(f_g.qname_g);
                     out_g.stk->top = t650;
                     out_g.hdr->len = t651;
-                    sh_json_member_str_g_1865(t25.hdr, t25.stk, t26, t28.data, t28.len, t29.data, t29.len);
+                    sh_json_member_str_g_1866(t25.hdr, t25.stk, t26, t28.data, t28.len, t29.data, t29.len);
                     t650 = out_g.stk->top;
                     t651 = out_g.hdr->len;
                     t30 = out_g;
@@ -12530,7 +12530,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
                     t34 = ds_fn_file_path_g(fid_g);
                     out_g.stk->top = t650;
                     out_g.hdr->len = t651;
-                    sh_json_member_str_g_1865(t30.hdr, t30.stk, t31, t33.data, t33.len, t34.data, t34.len);
+                    sh_json_member_str_g_1866(t30.hdr, t30.stk, t31, t33.data, t33.len, t34.data, t34.len);
                     t650 = out_g.stk->top;
                     t651 = out_g.hdr->len;
                     t35.data = ((uint8_t *)k_str2406); t35.len = 4;
@@ -12539,7 +12539,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
                     {
                         out_g.stk->top = t650;
                         out_g.hdr->len = t651;
-                        sh_json_key_g_1862(out_g.hdr, out_g.stk, 1, key_g_2.data, key_g_2.len);
+                        sh_json_key_g_1863(out_g.hdr, out_g.stk, 1, key_g_2.data, key_g_2.len);
                         t650 = out_g.stk->top;
                         t651 = out_g.hdr->len;
                         out_g.stk->top = t650;
@@ -12558,7 +12558,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
                     t44.data = (uint8_t *)(t40) + t42; t44.len = t43 - t42;
                     out_g.stk->top = t650;
                     out_g.hdr->len = t651;
-                    sh_json_member_str_g_1865(t37.hdr, t37.stk, t38, t39.data, t39.len, t44.data, t44.len);
+                    sh_json_member_str_g_1866(t37.hdr, t37.stk, t38, t39.data, t39.len, t44.data, t44.len);
                     t650 = out_g.stk->top;
                     t651 = out_g.hdr->len;
                     t45 = out_g;
@@ -12571,7 +12571,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
                     t52.data = (uint8_t *)(t48) + t50; t52.len = t51 - t50;
                     out_g.stk->top = t650;
                     out_g.hdr->len = t651;
-                    sh_json_member_str_g_1865(t45.hdr, t45.stk, t46, t47.data, t47.len, t52.data, t52.len);
+                    sh_json_member_str_g_1866(t45.hdr, t45.stk, t46, t47.data, t47.len, t52.data, t52.len);
                     t650 = out_g.stk->top;
                     t651 = out_g.hdr->len;
                     t53 = out_g;
@@ -12579,7 +12579,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
                     t55.data = ((uint8_t *)k_str260); t55.len = 4;
                     out_g.stk->top = t650;
                     out_g.hdr->len = t651;
-                    sh_json_member_bool_g_1872(t53.hdr, t53.stk, t54, t55.data, t55.len, (uint8_t)(!((k_u32)((k_u32)((k_u32)((k_u32)((k_u32)(f_g.flags_g)) & (k_u32)(4)))) == (k_u32)(0))));
+                    sh_json_member_bool_g_1873(t53.hdr, t53.stk, t54, t55.data, t55.len, (uint8_t)(!((k_u32)((k_u32)((k_u32)((k_u32)((k_u32)(f_g.flags_g)) & (k_u32)(4)))) == (k_u32)(0))));
                     t650 = out_g.stk->top;
                     t651 = out_g.hdr->len;
                     t56.data = ((uint8_t *)k_str2409); t56.len = 9;
@@ -12588,7 +12588,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
                     {
                         out_g.stk->top = t650;
                         out_g.hdr->len = t651;
-                        sh_json_key_g_1862(out_g.hdr, out_g.stk, 1, key_g_3.data, key_g_3.len);
+                        sh_json_key_g_1863(out_g.hdr, out_g.stk, 1, key_g_3.data, key_g_3.len);
                         t650 = out_g.stk->top;
                         t651 = out_g.hdr->len;
                         out_g.stk->top = t650;
@@ -12740,7 +12740,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
                 t651 += t105;
                 out_g.stk->top = t650;
                 out_g.hdr->len = t651;
-                sh_append_json_quoted_g_1874(out_g.hdr, out_g.stk, target_g.data, target_g.len);
+                sh_append_json_quoted_g_1875(out_g.hdr, out_g.stk, target_g.data, target_g.len);
                 t650 = out_g.stk->top;
                 t651 = out_g.hdr->len;
                 int64_t t107 = 2;
@@ -12854,12 +12854,12 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             {
                 out_g.stk->top = t650;
                 out_g.hdr->len = t651;
-                sh_json_key_g_1862(out_g.hdr, out_g.stk, 0, key_g_4.data, key_g_4.len);
+                sh_json_key_g_1863(out_g.hdr, out_g.stk, 0, key_g_4.data, key_g_4.len);
                 t650 = out_g.stk->top;
                 t651 = out_g.hdr->len;
                 out_g.stk->top = t650;
                 out_g.hdr->len = t651;
-                sh_append_json_quoted_g_1863(out_g.hdr, out_g.stk, val_g_4.data, val_g_4.len);
+                sh_append_json_quoted_g_1864(out_g.hdr, out_g.stk, val_g_4.data, val_g_4.len);
                 t650 = out_g.stk->top;
                 t651 = out_g.hdr->len;
             }
@@ -12870,7 +12870,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t149 = ast_str_g(f_g_3.qname_g);
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_member_str_g_1865(t145.hdr, t145.stk, t146, t148.data, t148.len, t149.data, t149.len);
+            sh_json_member_str_g_1866(t145.hdr, t145.stk, t146, t148.data, t148.len, t149.data, t149.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             t150 = out_g;
@@ -12880,7 +12880,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t154 = ds_fn_file_path_g(fid_g_5);
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_member_str_g_1865(t150.hdr, t150.stk, t151, t153.data, t153.len, t154.data, t154.len);
+            sh_json_member_str_g_1866(t150.hdr, t150.stk, t151, t153.data, t153.len, t154.data, t154.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             t155.data = ((uint8_t *)k_str2406); t155.len = 4;
@@ -12889,7 +12889,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             {
                 out_g.stk->top = t650;
                 out_g.hdr->len = t651;
-                sh_json_key_g_1862(out_g.hdr, out_g.stk, 1, key_g_5.data, key_g_5.len);
+                sh_json_key_g_1863(out_g.hdr, out_g.stk, 1, key_g_5.data, key_g_5.len);
                 t650 = out_g.stk->top;
                 t651 = out_g.hdr->len;
                 out_g.stk->top = t650;
@@ -12904,7 +12904,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             {
                 out_g.stk->top = t650;
                 out_g.hdr->len = t651;
-                sh_json_key_g_1862(out_g.hdr, out_g.stk, 1, key_g_6.data, key_g_6.len);
+                sh_json_key_g_1863(out_g.hdr, out_g.stk, 1, key_g_6.data, key_g_6.len);
                 t650 = out_g.stk->top;
                 t651 = out_g.hdr->len;
                 out_g.stk->top = t650;
@@ -12923,7 +12923,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t166.data = (uint8_t *)(t162) + t164; t166.len = t165 - t164;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_member_str_g_1865(t159.hdr, t159.stk, t160, t161.data, t161.len, t166.data, t166.len);
+            sh_json_member_str_g_1866(t159.hdr, t159.stk, t160, t161.data, t161.len, t166.data, t166.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             t167 = out_g;
@@ -12936,7 +12936,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t174.data = (uint8_t *)(t170) + t172; t174.len = t173 - t172;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_member_str_g_1865(t167.hdr, t167.stk, t168, t169.data, t169.len, t174.data, t174.len);
+            sh_json_member_str_g_1866(t167.hdr, t167.stk, t168, t169.data, t169.len, t174.data, t174.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             t175 = out_g;
@@ -12944,7 +12944,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t177.data = ((uint8_t *)k_str260); t177.len = 4;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_member_bool_g_1872(t175.hdr, t175.stk, t176, t177.data, t177.len, (uint8_t)(!((k_u32)((k_u32)((k_u32)((k_u32)((k_u32)(f_g_3.flags_g)) & (k_u32)(4)))) == (k_u32)(0))));
+            sh_json_member_bool_g_1873(t175.hdr, t175.stk, t176, t177.data, t177.len, (uint8_t)(!((k_u32)((k_u32)((k_u32)((k_u32)((k_u32)(f_g_3.flags_g)) & (k_u32)(4)))) == (k_u32)(0))));
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             t178 = out_g;
@@ -12952,7 +12952,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t180.data = ((uint8_t *)k_str259); t180.len = 5;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_member_bool_g_1872(t178.hdr, t178.stk, t179, t180.data, t180.len, (uint8_t)(!((k_u32)((k_u32)((k_u32)((k_u32)((k_u32)(f_g_3.flags_g)) & (k_u32)(2048)))) == (k_u32)(0))));
+            sh_json_member_bool_g_1873(t178.hdr, t178.stk, t179, t180.data, t180.len, (uint8_t)(!((k_u32)((k_u32)((k_u32)((k_u32)((k_u32)(f_g_3.flags_g)) & (k_u32)(2048)))) == (k_u32)(0))));
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             t181.data = ((uint8_t *)k_str2409); t181.len = 9;
@@ -12961,7 +12961,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             {
                 out_g.stk->top = t650;
                 out_g.hdr->len = t651;
-                sh_json_key_g_1862(out_g.hdr, out_g.stk, 1, key_g_7.data, key_g_7.len);
+                sh_json_key_g_1863(out_g.hdr, out_g.stk, 1, key_g_7.data, key_g_7.len);
                 t650 = out_g.stk->top;
                 t651 = out_g.hdr->len;
                 out_g.stk->top = t650;
@@ -12975,7 +12975,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t185.data = ((uint8_t *)k_str2418); t185.len = 7;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_key_g_1862(t183.hdr, t183.stk, t184, t185.data, t185.len);
+            sh_json_key_g_1863(t183.hdr, t183.stk, t184, t185.data, t185.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             uint8_t *t186 = (user_cal_g.base);
@@ -12993,7 +12993,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t193.data = ((uint8_t *)k_str2419); t193.len = 7;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_key_g_1862(t191.hdr, t191.stk, t192, t193.data, t193.len);
+            sh_json_key_g_1863(t191.hdr, t191.stk, t192, t193.data, t193.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             uint8_t *t194 = (callers_g.base);
@@ -13192,7 +13192,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
                 t651 += t257;
                 out_g.stk->top = t650;
                 out_g.hdr->len = t651;
-                sh_append_json_quoted_g_1874(out_g.hdr, out_g.stk, target_g.data, target_g.len);
+                sh_append_json_quoted_g_1875(out_g.hdr, out_g.stk, target_g.data, target_g.len);
                 t650 = out_g.stk->top;
                 t651 = out_g.hdr->len;
                 int64_t t259 = 2;
@@ -13261,7 +13261,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t280 = ast_str_g(f_g_4.qname_g);
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_member_str_g_1865(t276.hdr, t276.stk, t277, t279.data, t279.len, t280.data, t280.len);
+            sh_json_member_str_g_1866(t276.hdr, t276.stk, t277, t279.data, t279.len, t280.data, t280.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             t281 = out_g;
@@ -13269,7 +13269,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t283.data = ((uint8_t *)k_str2427); t283.len = 14;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_member_bool_g_1872(t281.hdr, t281.stk, t282, t283.data, t283.len, explicit_g);
+            sh_json_member_bool_g_1873(t281.hdr, t281.stk, t282, t283.data, t283.len, explicit_g);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             t284 = out_g;
@@ -13277,7 +13277,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t286.data = ((uint8_t *)k_str2428); t286.len = 13;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_key_g_1862(t284.hdr, t284.stk, t285, t286.data, t286.len);
+            sh_json_key_g_1863(t284.hdr, t284.stk, t285, t286.data, t286.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             out_g.stk->top = t650;
@@ -13290,7 +13290,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t289.data = ((uint8_t *)k_str2429); t289.len = 13;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_key_g_1862(t287.hdr, t287.stk, t288, t289.data, t289.len);
+            sh_json_key_g_1863(t287.hdr, t287.stk, t288, t289.data, t289.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             out_g.stk->top = t650;
@@ -13388,7 +13388,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
                 t651 += t314;
                 out_g.stk->top = t650;
                 out_g.hdr->len = t651;
-                sh_append_json_quoted_g_1874(out_g.hdr, out_g.stk, target_g.data, target_g.len);
+                sh_append_json_quoted_g_1875(out_g.hdr, out_g.stk, target_g.data, target_g.len);
                 t650 = out_g.stk->top;
                 t651 = out_g.hdr->len;
                 int64_t t316 = 2;
@@ -13512,7 +13512,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t356 = ast_str_g((*(AstFn_g *)(((K_GL->g_ast_fns_g.base) + K_IDX((int64_t)(t355), (K_GL->g_ast_fns_g.len), k_file26, 281) * 233))).qname_g);
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_member_str_g_1865(t351.hdr, t351.stk, t352, t354.data, t354.len, t356.data, t356.len);
+            sh_json_member_str_g_1866(t351.hdr, t351.stk, t352, t354.data, t354.len, t356.data, t356.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             key_g_8 = subcmd_g;
@@ -13527,7 +13527,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
                 }
                 out_g.stk->top = t650;
                 out_g.hdr->len = t651;
-                sh_append_json_quoted_g_1874(out_g.hdr, out_g.stk, key_g_8.data, key_g_8.len);
+                sh_append_json_quoted_g_1875(out_g.hdr, out_g.stk, key_g_8.data, key_g_8.len);
                 t650 = out_g.stk->top;
                 t651 = out_g.hdr->len;
                 uint8_t t360 = 58;
@@ -13645,7 +13645,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
                 s_g = t397;
                 needle_g = target_g;
                 {
-                    t399 = sh_find_sub_g_1887(s_g.data, s_g.len, 0, needle_g.data, needle_g.len);
+                    t399 = sh_find_sub_g_1888(s_g.data, s_g.len, 0, needle_g.data, needle_g.len);
                     if (!((uint8_t)((k_i64)((k_i64)(t399)) >= (k_i64)(0)))) goto L395;
                 }
                 {
@@ -13702,12 +13702,12 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             {
                 out_g.stk->top = t650;
                 out_g.hdr->len = t651;
-                sh_json_key_g_1862(out_g.hdr, out_g.stk, 0, key_g_9.data, key_g_9.len);
+                sh_json_key_g_1863(out_g.hdr, out_g.stk, 0, key_g_9.data, key_g_9.len);
                 t650 = out_g.stk->top;
                 t651 = out_g.hdr->len;
                 out_g.stk->top = t650;
                 out_g.hdr->len = t651;
-                sh_append_json_quoted_g_1874(out_g.hdr, out_g.stk, val_g_8.data, val_g_8.len);
+                sh_append_json_quoted_g_1875(out_g.hdr, out_g.stk, val_g_8.data, val_g_8.len);
                 t650 = out_g.stk->top;
                 t651 = out_g.hdr->len;
             }
@@ -13716,7 +13716,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t418.data = ((uint8_t *)k_str2436); t418.len = 5;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_key_g_1862(t416.hdr, t416.stk, t417, t418.data, t418.len);
+            sh_json_key_g_1863(t416.hdr, t416.stk, t417, t418.data, t418.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             uint8_t *t419 = (seeds_g.base);
@@ -13734,7 +13734,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t426.data = ((uint8_t *)k_str2437); t426.len = 8;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_key_g_1862(t424.hdr, t424.stk, t425, t426.data, t426.len);
+            sh_json_key_g_1863(t424.hdr, t424.stk, t425, t426.data, t426.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             uint8_t *t427 = (affected_g.base);
@@ -13752,7 +13752,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t434.data = ((uint8_t *)k_str2438); t434.len = 14;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_key_g_1862(t432.hdr, t432.stk, t433, t434.data, t434.len);
+            sh_json_key_g_1863(t432.hdr, t432.stk, t433, t434.data, t434.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             uint8_t *t435 = (tests_g.base);
@@ -13991,7 +13991,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             int64_t t517 = t515;
             t518.data = (uint8_t *)(t514) + t516; t518.len = t517 - t516;
             t519.hdr = (k_rhdr *)&prev_g; t519.stk = K_STACK(k_sp + 1);
-            uint8_t t520 = fs_read_source_g_1894(t518.data, t518.len, t519.hdr, t519.stk, k_sp + 2);
+            uint8_t t520 = fs_read_source_g_1895(t518.data, t518.len, t519.hdr, t519.stk, k_sp + 2);
             t513 = (uint8_t)(t520 != 0);
         }
         uint8_t had_prev_g = t513;
@@ -14048,7 +14048,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
                 data_g.len = 0;
                 t540.hdr = (k_rhdr *)&data_g; t540.stk = K_STACK(k_sp + 4);
                 ds_serialize_index_g(t540.hdr, t540.stk, k_sp + 5);
-                t541 = fs_dir_of_g_1902(index_path_g.data, index_path_g.len);
+                t541 = fs_dir_of_g_1903(index_path_g.data, index_path_g.len);
                 uint8_t t542 = fs_make_dirs_g(t541.data, t541.len, k_sp + 5);
                 if ((uint8_t)(!t542)) {
                     wrote_g = 0;
@@ -14078,7 +14078,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
                 t552.data = (uint8_t *)(t548) + t550; t552.len = t551 - t550;
                 t553 = t552;
                 t554.data = ((uint8_t *)k_str15); t554.len = 0;
-                t555 = klang_sh_host_lock_acquire_g_1906(t553.data, t553.len, t554.data, t554.len, 0, k_sp + 6);
+                t555 = klang_sh_host_lock_acquire_g_1907(t553.data, t553.len, t554.data, t554.len, 0, k_sp + 6);
                 lk_g = t555;
                 uint8_t ok_g;
                 t556 = index_path_g;
@@ -14137,7 +14137,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t573.data = ((uint8_t *)k_str2447); t573.len = 12;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_member_bool_g_1872(t571.hdr, t571.stk, t572, t573.data, t573.len, had_prev_g);
+            sh_json_member_bool_g_1873(t571.hdr, t571.stk, t572, t573.data, t573.len, had_prev_g);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             t574 = out_g;
@@ -14149,7 +14149,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             }
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_member_bool_g_1872(t574.hdr, t574.stk, t575, t576.data, t576.len, t577);
+            sh_json_member_bool_g_1873(t574.hdr, t574.stk, t575, t576.data, t576.len, t577);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             t578 = out_g;
@@ -14162,7 +14162,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t585.data = (uint8_t *)(t581) + t583; t585.len = t584 - t583;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_member_str_g_1865(t578.hdr, t578.stk, t579, t580.data, t580.len, t585.data, t585.len);
+            sh_json_member_str_g_1866(t578.hdr, t578.stk, t579, t580.data, t580.len, t585.data, t585.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             t586 = out_g;
@@ -14170,7 +14170,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t588.data = ((uint8_t *)k_str2450); t588.len = 7;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_key_g_1862(t586.hdr, t586.stk, t587, t588.data, t588.len);
+            sh_json_key_g_1863(t586.hdr, t586.stk, t587, t588.data, t588.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             uint8_t *t589 = (changed_g.base);
@@ -14188,7 +14188,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t596.data = ((uint8_t *)k_str2437); t596.len = 8;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_key_g_1862(t594.hdr, t594.stk, t595, t596.data, t596.len);
+            sh_json_key_g_1863(t594.hdr, t594.stk, t595, t596.data, t596.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             uint8_t *t597 = (affected_g_2.base);
@@ -14206,7 +14206,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
             t604.data = ((uint8_t *)k_str2438); t604.len = 14;
             out_g.stk->top = t650;
             out_g.hdr->len = t651;
-            sh_json_key_g_1862(t602.hdr, t602.stk, t603, t604.data, t604.len);
+            sh_json_key_g_1863(t602.hdr, t602.stk, t603, t604.data, t604.len);
             t650 = out_g.stk->top;
             t651 = out_g.hdr->len;
             uint8_t *t605 = (tests_g_2.base);
@@ -14346,7 +14346,7 @@ K_SHARD_FN k_i64 cq_run_query_g(void *subcmd_g_data, int64_t subcmd_g_len, void 
         t651 += t642;
         out_g.stk->top = t650;
         out_g.hdr->len = t651;
-        sh_append_json_quoted_g_1874(out_g.hdr, out_g.stk, subcmd_g.data, subcmd_g.len);
+        sh_append_json_quoted_g_1875(out_g.hdr, out_g.stk, subcmd_g.data, subcmd_g.len);
         t650 = out_g.stk->top;
         t651 = out_g.hdr->len;
         int64_t t644 = 2;
@@ -14763,7 +14763,7 @@ K_SHARD_FN void ds_hash_fn_body_g(k_u32 fid_g, k_rhdr *hex_out_g_hdr, k_stack *h
     L1:;
     {
         t2.data = ((uint8_t *)k_str2465); t2.len = 10;
-        sh_sha256_hex_g_1859(t2.data, t2.len, hex_out_g.hdr, hex_out_g.stk);
+        sh_sha256_hex_g_1860(t2.data, t2.len, hex_out_g.hdr, hex_out_g.stk);
         K_STACK(k_sp + 0)->top = t19;
         return;
     }
@@ -14822,7 +14822,7 @@ K_SHARD_FN void ds_hash_fn_body_g(k_u32 fid_g, k_rhdr *hex_out_g_hdr, k_stack *h
     return;
 }
 
-K_SHARD_FN void sh_sha256_hex_g_1859(void *data_g_data, int64_t data_g_len, k_rhdr *out_g_hdr, k_stack *out_g_stk) {
+K_SHARD_FN void sh_sha256_hex_g_1860(void *data_g_data, int64_t data_g_len, k_rhdr *out_g_hdr, k_stack *out_g_stk) {
     sl_u8 data_g; data_g.data = data_g_data; data_g.len = data_g_len;
     k_rref out_g; out_g.hdr = out_g_hdr; out_g.stk = out_g_stk;
     ShSha256State_g t0;
@@ -14889,7 +14889,7 @@ K_SHARD_FN void sh_sha256_hex_g_1859(void *data_g_data, int64_t data_g_len, k_rh
     return;
 }
 
-K_SHARD_FN void sh_json_key_g_1862(k_rhdr *out_g_hdr, k_stack *out_g_stk, uint8_t comma_g, void *key_g_data, int64_t key_g_len) {
+K_SHARD_FN void sh_json_key_g_1863(k_rhdr *out_g_hdr, k_stack *out_g_stk, uint8_t comma_g, void *key_g_data, int64_t key_g_len) {
     k_rref out_g; out_g.hdr = out_g_hdr; out_g.stk = out_g_stk;
     sl_u8 key_g; key_g.data = key_g_data; key_g.len = key_g_len;
     uint8_t *t4 = out_g.stk->top;
@@ -14904,7 +14904,7 @@ K_SHARD_FN void sh_json_key_g_1862(k_rhdr *out_g_hdr, k_stack *out_g_stk, uint8_
     }
     out_g.stk->top = t4;
     out_g.hdr->len = t5;
-    sh_append_json_quoted_g_1863(out_g.hdr, out_g.stk, key_g.data, key_g.len);
+    sh_append_json_quoted_g_1864(out_g.hdr, out_g.stk, key_g.data, key_g.len);
     t4 = out_g.stk->top;
     t5 = out_g.hdr->len;
     uint8_t t2 = 58;
@@ -14918,7 +14918,7 @@ K_SHARD_FN void sh_json_key_g_1862(k_rhdr *out_g_hdr, k_stack *out_g_stk, uint8_
     return;
 }
 
-K_SHARD_FN void sh_append_json_quoted_g_1863(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *s_g_data, int64_t s_g_len) {
+K_SHARD_FN void sh_append_json_quoted_g_1864(k_rhdr *out_g_hdr, k_stack *out_g_stk, void *s_g_data, int64_t s_g_len) {
     k_rref out_g; out_g.hdr = out_g_hdr; out_g.stk = out_g_stk;
     sl_u8 s_g; s_g.data = s_g_data; s_g.len = s_g_len;
     k_i64 i_g;
@@ -15092,7 +15092,7 @@ K_SHARD_FN void sh_append_json_quoted_g_1863(k_rhdr *out_g_hdr, k_stack *out_g_s
     return;
 }
 
-K_SHARD_FN void sh_json_member_str_g_1865(k_rhdr *out_g_hdr, k_stack *out_g_stk, uint8_t comma_g, void *key_g_data, int64_t key_g_len, void *val_g_data, int64_t val_g_len) {
+K_SHARD_FN void sh_json_member_str_g_1866(k_rhdr *out_g_hdr, k_stack *out_g_stk, uint8_t comma_g, void *key_g_data, int64_t key_g_len, void *val_g_data, int64_t val_g_len) {
     k_rref out_g; out_g.hdr = out_g_hdr; out_g.stk = out_g_stk;
     sl_u8 key_g; key_g.data = key_g_data; key_g.len = key_g_len;
     sl_u8 val_g; val_g.data = val_g_data; val_g.len = val_g_len;
@@ -15102,7 +15102,7 @@ K_SHARD_FN void sh_json_member_str_g_1865(k_rhdr *out_g_hdr, k_stack *out_g_stk,
     k_i64 t6;
     sl_u8 t13;
     sl_u8 t14;
-    sh_json_key_g_1862(out_g.hdr, out_g.stk, comma_g, key_g.data, key_g.len);
+    sh_json_key_g_1863(out_g.hdr, out_g.stk, comma_g, key_g.data, key_g.len);
     s_g = val_g;
     {
         uint8_t *t44 = out_g.stk->top;
@@ -15310,10 +15310,10 @@ K_SHARD_FN sl_u8 ds_fn_file_path_g(k_u32 fid_g) {
     return t11;
 }
 
-K_SHARD_FN void sh_json_member_bool_g_1872(k_rhdr *out_g_hdr, k_stack *out_g_stk, uint8_t comma_g, void *key_g_data, int64_t key_g_len, uint8_t val_g) {
+K_SHARD_FN void sh_json_member_bool_g_1873(k_rhdr *out_g_hdr, k_stack *out_g_stk, uint8_t comma_g, void *key_g_data, int64_t key_g_len, uint8_t val_g) {
     k_rref out_g; out_g.hdr = out_g_hdr; out_g.stk = out_g_stk;
     sl_u8 key_g; key_g.data = key_g_data; key_g.len = key_g_len;
-    sh_json_key_g_1862(out_g.hdr, out_g.stk, comma_g, key_g.data, key_g.len);
+    sh_json_key_g_1863(out_g.hdr, out_g.stk, comma_g, key_g.data, key_g.len);
     if (val_g) {
         uint8_t *t4 = out_g.stk->top;
         int64_t t5 = out_g.hdr->len;
@@ -15430,7 +15430,7 @@ K_SHARD_FN k_u32 cq_find_fn_g(void *target_g_data, int64_t target_g_len) {
     return t21;
 }
 
-K_SHARD_FN void sh_append_json_quoted_g_1874(k_rhdr *__restrict out_g_hdr, k_stack *out_g_stk, void *__restrict s_g_data, int64_t s_g_len) {
+K_SHARD_FN void sh_append_json_quoted_g_1875(k_rhdr *__restrict out_g_hdr, k_stack *out_g_stk, void *__restrict s_g_data, int64_t s_g_len) {
     k_rref out_g; out_g.hdr = out_g_hdr; out_g.stk = out_g_stk;
     sl_u8 s_g; s_g.data = s_g_data; s_g.len = s_g_len;
     k_i64 i_g;
@@ -15655,12 +15655,12 @@ K_SHARD_FN uint8_t ds_collect_fn_deps_g(k_u32 fid_g, k_u32 sp_id_g, k_rhdr *call
     for (;;) {
         if (!((uint8_t)((k_u32)((k_u32)(ci_g)) < (k_u32)(f_g.contracts_len_g)))) goto L10;
         t12 = (k_i64)(k_add_u32((k_u32)(f_g.contracts_off_g), ci_g));
-        ds_walk_node_deps_g_1879((*(AstContract_g *)(((K_GL->g_ast_contracts_g.base) + K_IDX((int64_t)(t12), (K_GL->g_ast_contracts_g.len), k_file27, 517) * 25))).expr_g, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g, &truncated_g, 0);
+        ds_walk_node_deps_g_1880((*(AstContract_g *)(((K_GL->g_ast_contracts_g.base) + K_IDX((int64_t)(t12), (K_GL->g_ast_contracts_g.len), k_file27, 517) * 25))).expr_g, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g, &truncated_g, 0);
         ci_g = k_add_u32(ci_g, 1);
     }
     L10:;
     if ((uint8_t)(!((k_u32)((k_u32)(f_g.decreases_g)) == (k_u32)(4294967295LL)))) {
-        ds_walk_node_deps_g_1879(f_g.decreases_g, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g, &truncated_g, 0);
+        ds_walk_node_deps_g_1880(f_g.decreases_g, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g, &truncated_g, 0);
     }
     if (!((uint8_t)(!((k_u32)((k_u32)(sp_id_g)) == (k_u32)(4294967295LL))))) goto L13;
     if (!((uint8_t)((k_i64)((k_i64)(sp_id_g)) < (k_i64)(((K_GL->g_tc_specs_g.len)))))) goto L13;
@@ -15683,14 +15683,14 @@ K_SHARD_FN uint8_t ds_collect_fn_deps_g(k_u32 fid_g, k_u32 sp_id_g, k_rhdr *call
         }
         L15:;
         if ((uint8_t)(!((k_u32)((k_u32)(sp_g.body_g)) == (k_u32)(4294967295LL)))) {
-            ds_walk_node_deps_g_1879(sp_g.body_g, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g, &truncated_g, 0);
+            ds_walk_node_deps_g_1880(sp_g.body_g, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g, &truncated_g, 0);
         }
     }
     goto L20;
     L13:;
     {
         if ((uint8_t)(!((k_u32)((k_u32)(f_g.body_g)) == (k_u32)(4294967295LL)))) {
-            ds_walk_node_deps_g_1879(f_g.body_g, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g, &truncated_g, 0);
+            ds_walk_node_deps_g_1880(f_g.body_g, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g, &truncated_g, 0);
         }
     }
     L20:;
@@ -15868,7 +15868,7 @@ K_SHARD_FN uint8_t ds_contains_u32_g(void *arr_g_data, int64_t arr_g_len, k_u32 
     return t5;
 }
 
-K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_stack *callees_g_stk, k_rhdr *structs_g_hdr, k_stack *structs_g_stk, k_rhdr *enums_g_hdr, k_stack *enums_g_stk, k_rhdr *globals_g_hdr, k_stack *globals_g_stk, r_b uses_compute_g, r_b truncated_g, k_i64 depth_g) {
+K_SHARD_FN void ds_walk_node_deps_g_1880(k_u32 nid_g, k_rhdr *callees_g_hdr, k_stack *callees_g_stk, k_rhdr *structs_g_hdr, k_stack *structs_g_stk, k_rhdr *enums_g_hdr, k_stack *enums_g_stk, k_rhdr *globals_g_hdr, k_stack *globals_g_stk, r_b uses_compute_g, r_b truncated_g, k_i64 depth_g) {
     k_rref callees_g; callees_g.hdr = callees_g_hdr; callees_g.stk = callees_g_stk;
     k_rref structs_g; structs_g.hdr = structs_g_hdr; structs_g.stk = structs_g_stk;
     k_rref enums_g; enums_g.hdr = enums_g_hdr; enums_g.stk = enums_g_stk;
@@ -16144,7 +16144,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L13;
             L11:;
             {
-                ds_walk_node_deps_g_1879(nid_g_2, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_2, truncated_g_2, depth_g_2);
+                ds_walk_node_deps_g_1880(nid_g_2, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_2, truncated_g_2, depth_g_2);
             }
             L13:;
         }
@@ -16161,7 +16161,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L16;
             L14:;
             {
-                ds_walk_node_deps_g_1879(nid_g_3, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_3, truncated_g_3, depth_g_3);
+                ds_walk_node_deps_g_1880(nid_g_3, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_3, truncated_g_3, depth_g_3);
             }
             L16:;
         }
@@ -16242,7 +16242,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
                         goto L41;
                         L39:;
                         {
-                            ds_walk_node_deps_g_1879(nid_g_4, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_4, truncated_g_4, depth_g_4);
+                            ds_walk_node_deps_g_1880(nid_g_4, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_4, truncated_g_4, depth_g_4);
                         }
                         L41:;
                     }
@@ -16263,7 +16263,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L44;
             L42:;
             {
-                ds_walk_node_deps_g_1879(nid_g_5, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_5, truncated_g_5, depth_g_5);
+                ds_walk_node_deps_g_1880(nid_g_5, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_5, truncated_g_5, depth_g_5);
             }
             L44:;
         }
@@ -16286,7 +16286,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
                 goto L51;
                 L49:;
                 {
-                    ds_walk_node_deps_g_1879(nid_g_6, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_6, truncated_g_6, depth_g_6);
+                    ds_walk_node_deps_g_1880(nid_g_6, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_6, truncated_g_6, depth_g_6);
                 }
                 L51:;
             }
@@ -16307,7 +16307,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
                 goto L54;
                 L52:;
                 {
-                    ds_walk_node_deps_g_1879(nid_g_7, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_7, truncated_g_7, depth_g_7);
+                    ds_walk_node_deps_g_1880(nid_g_7, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_7, truncated_g_7, depth_g_7);
                 }
                 L54:;
             }
@@ -16332,7 +16332,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
                 goto L60;
                 L58:;
                 {
-                    ds_walk_node_deps_g_1879(nid_g_8, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_8, truncated_g_8, depth_g_8);
+                    ds_walk_node_deps_g_1880(nid_g_8, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_8, truncated_g_8, depth_g_8);
                 }
                 L60:;
             }
@@ -16352,7 +16352,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L63;
             L61:;
             {
-                ds_walk_node_deps_g_1879(nid_g_9, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_9, truncated_g_9, depth_g_9);
+                ds_walk_node_deps_g_1880(nid_g_9, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_9, truncated_g_9, depth_g_9);
             }
             L63:;
         }
@@ -16381,7 +16381,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
                 goto L70;
                 L68:;
                 {
-                    ds_walk_node_deps_g_1879(nid_g_10, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_10, truncated_g_10, depth_g_10);
+                    ds_walk_node_deps_g_1880(nid_g_10, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_10, truncated_g_10, depth_g_10);
                 }
                 L70:;
             }
@@ -16407,7 +16407,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L75;
             L73:;
             {
-                ds_walk_node_deps_g_1879(nid_g_11, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_11, truncated_g_11, depth_g_11);
+                ds_walk_node_deps_g_1880(nid_g_11, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_11, truncated_g_11, depth_g_11);
             }
             L75:;
         }
@@ -16424,7 +16424,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L78;
             L76:;
             {
-                ds_walk_node_deps_g_1879(nid_g_12, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_12, truncated_g_12, depth_g_12);
+                ds_walk_node_deps_g_1880(nid_g_12, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_12, truncated_g_12, depth_g_12);
             }
             L78:;
         }
@@ -16441,7 +16441,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L81;
             L79:;
             {
-                ds_walk_node_deps_g_1879(nid_g_13, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_13, truncated_g_13, depth_g_13);
+                ds_walk_node_deps_g_1880(nid_g_13, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_13, truncated_g_13, depth_g_13);
             }
             L81:;
         }
@@ -16462,7 +16462,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L84;
             L82:;
             {
-                ds_walk_node_deps_g_1879(nid_g_14, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_14, truncated_g_14, depth_g_14);
+                ds_walk_node_deps_g_1880(nid_g_14, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_14, truncated_g_14, depth_g_14);
             }
             L84:;
         }
@@ -16483,7 +16483,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
                 goto L90;
                 L88:;
                 {
-                    ds_walk_node_deps_g_1879(nid_g_15, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_15, truncated_g_15, depth_g_15);
+                    ds_walk_node_deps_g_1880(nid_g_15, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_15, truncated_g_15, depth_g_15);
                 }
                 L90:;
             }
@@ -16506,7 +16506,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L93;
             L91:;
             {
-                ds_walk_node_deps_g_1879(nid_g_16, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_16, truncated_g_16, depth_g_16);
+                ds_walk_node_deps_g_1880(nid_g_16, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_16, truncated_g_16, depth_g_16);
             }
             L93:;
         }
@@ -16523,7 +16523,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L96;
             L94:;
             {
-                ds_walk_node_deps_g_1879(nid_g_17, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_17, truncated_g_17, depth_g_17);
+                ds_walk_node_deps_g_1880(nid_g_17, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_17, truncated_g_17, depth_g_17);
             }
             L96:;
         }
@@ -16540,7 +16540,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L99;
             L97:;
             {
-                ds_walk_node_deps_g_1879(nid_g_18, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_18, truncated_g_18, depth_g_18);
+                ds_walk_node_deps_g_1880(nid_g_18, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_18, truncated_g_18, depth_g_18);
             }
             L99:;
         }
@@ -16563,7 +16563,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
                 goto L106;
                 L104:;
                 {
-                    ds_walk_node_deps_g_1879(nid_g_19, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_19, truncated_g_19, depth_g_19);
+                    ds_walk_node_deps_g_1880(nid_g_19, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_19, truncated_g_19, depth_g_19);
                 }
                 L106:;
             }
@@ -16591,7 +16591,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L111;
             L109:;
             {
-                ds_walk_node_deps_g_1879(nid_g_20, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_20, truncated_g_20, depth_g_20);
+                ds_walk_node_deps_g_1880(nid_g_20, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_20, truncated_g_20, depth_g_20);
             }
             L111:;
         }
@@ -16608,7 +16608,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L114;
             L112:;
             {
-                ds_walk_node_deps_g_1879(nid_g_21, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_21, truncated_g_21, depth_g_21);
+                ds_walk_node_deps_g_1880(nid_g_21, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_21, truncated_g_21, depth_g_21);
             }
             L114:;
         }
@@ -16631,7 +16631,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L118;
             L116:;
             {
-                ds_walk_node_deps_g_1879(nid_g_22, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_22, truncated_g_22, depth_g_22);
+                ds_walk_node_deps_g_1880(nid_g_22, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_22, truncated_g_22, depth_g_22);
             }
             L118:;
         }
@@ -16648,7 +16648,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L121;
             L119:;
             {
-                ds_walk_node_deps_g_1879(nid_g_23, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_23, truncated_g_23, depth_g_23);
+                ds_walk_node_deps_g_1880(nid_g_23, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_23, truncated_g_23, depth_g_23);
             }
             L121:;
         }
@@ -16669,7 +16669,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
                 goto L127;
                 L125:;
                 {
-                    ds_walk_node_deps_g_1879(nid_g_24, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_24, truncated_g_24, depth_g_24);
+                    ds_walk_node_deps_g_1880(nid_g_24, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_24, truncated_g_24, depth_g_24);
                 }
                 L127:;
             }
@@ -16696,7 +16696,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
                 goto L133;
                 L131:;
                 {
-                    ds_walk_node_deps_g_1879(nid_g_25, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_25, truncated_g_25, depth_g_25);
+                    ds_walk_node_deps_g_1880(nid_g_25, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_25, truncated_g_25, depth_g_25);
                 }
                 L133:;
             }
@@ -16720,7 +16720,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
                 goto L136;
                 L134:;
                 {
-                    ds_walk_node_deps_g_1879(nid_g_26, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_26, truncated_g_26, depth_g_26);
+                    ds_walk_node_deps_g_1880(nid_g_26, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_26, truncated_g_26, depth_g_26);
                 }
                 L136:;
             }
@@ -16739,7 +16739,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
                     goto L139;
                     L137:;
                     {
-                        ds_walk_node_deps_g_1879(nid_g_27, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_27, truncated_g_27, depth_g_27);
+                        ds_walk_node_deps_g_1880(nid_g_27, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_27, truncated_g_27, depth_g_27);
                     }
                     L139:;
                 }
@@ -16756,7 +16756,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
                     goto L142;
                     L140:;
                     {
-                        ds_walk_node_deps_g_1879(nid_g_28, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_28, truncated_g_28, depth_g_28);
+                        ds_walk_node_deps_g_1880(nid_g_28, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_28, truncated_g_28, depth_g_28);
                     }
                     L142:;
                 }
@@ -16778,7 +16778,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
                         goto L148;
                         L146:;
                         {
-                            ds_walk_node_deps_g_1879(nid_g_29, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_29, truncated_g_29, depth_g_29);
+                            ds_walk_node_deps_g_1880(nid_g_29, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_29, truncated_g_29, depth_g_29);
                         }
                         L148:;
                     }
@@ -16809,7 +16809,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
                 goto L152;
                 L150:;
                 {
-                    ds_walk_node_deps_g_1879(nid_g_30, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_30, truncated_g_30, depth_g_30);
+                    ds_walk_node_deps_g_1880(nid_g_30, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_30, truncated_g_30, depth_g_30);
                 }
                 L152:;
             }
@@ -16831,7 +16831,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
                 goto L158;
                 L156:;
                 {
-                    ds_walk_node_deps_g_1879(nid_g_31, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_31, truncated_g_31, depth_g_31);
+                    ds_walk_node_deps_g_1880(nid_g_31, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_31, truncated_g_31, depth_g_31);
                 }
                 L158:;
             }
@@ -16856,7 +16856,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L162;
             L160:;
             {
-                ds_walk_node_deps_g_1879(nid_g_32, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_32, truncated_g_32, depth_g_32);
+                ds_walk_node_deps_g_1880(nid_g_32, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_32, truncated_g_32, depth_g_32);
             }
             L162:;
         }
@@ -16876,7 +16876,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L165;
             L163:;
             {
-                ds_walk_node_deps_g_1879(nid_g_33, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_33, truncated_g_33, depth_g_33);
+                ds_walk_node_deps_g_1880(nid_g_33, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_33, truncated_g_33, depth_g_33);
             }
             L165:;
         }
@@ -16893,7 +16893,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L168;
             L166:;
             {
-                ds_walk_node_deps_g_1879(nid_g_34, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_34, truncated_g_34, depth_g_34);
+                ds_walk_node_deps_g_1880(nid_g_34, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_34, truncated_g_34, depth_g_34);
             }
             L168:;
         }
@@ -16910,7 +16910,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L171;
             L169:;
             {
-                ds_walk_node_deps_g_1879(nid_g_35, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_35, truncated_g_35, depth_g_35);
+                ds_walk_node_deps_g_1880(nid_g_35, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_35, truncated_g_35, depth_g_35);
             }
             L171:;
         }
@@ -16938,7 +16938,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
                 goto L179;
                 L177:;
                 {
-                    ds_walk_node_deps_g_1879(nid_g_36, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_36, truncated_g_36, depth_g_36);
+                    ds_walk_node_deps_g_1880(nid_g_36, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_36, truncated_g_36, depth_g_36);
                 }
                 L179:;
             }
@@ -16973,7 +16973,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L185;
             L183:;
             {
-                ds_walk_node_deps_g_1879(nid_g_37, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_37, truncated_g_37, depth_g_37);
+                ds_walk_node_deps_g_1880(nid_g_37, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_37, truncated_g_37, depth_g_37);
             }
             L185:;
         }
@@ -17004,7 +17004,7 @@ K_SHARD_FN void ds_walk_node_deps_g_1879(k_u32 nid_g, k_rhdr *callees_g_hdr, k_s
             goto L190;
             L188:;
             {
-                ds_walk_node_deps_g_1879(nid_g_38, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_38, truncated_g_38, depth_g_38);
+                ds_walk_node_deps_g_1880(nid_g_38, callees_g.hdr, callees_g.stk, structs_g.hdr, structs_g.stk, enums_g.hdr, enums_g.stk, globals_g.hdr, globals_g.stk, uses_compute_g_38, truncated_g_38, depth_g_38);
             }
             L190:;
         }
@@ -17384,7 +17384,7 @@ K_SHARD_FN void cq_append_fn_list_json_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, 
         t14 = ast_str_g(f_g.qname_g);
         out_g.stk->top = t84;
         out_g.hdr->len = t85;
-        sh_json_member_str_g_1865(t10.hdr, t10.stk, t11, t13.data, t13.len, t14.data, t14.len);
+        sh_json_member_str_g_1866(t10.hdr, t10.stk, t11, t13.data, t13.len, t14.data, t14.len);
         t84 = out_g.stk->top;
         t85 = out_g.hdr->len;
         t15 = out_g;
@@ -17419,7 +17419,7 @@ K_SHARD_FN void cq_append_fn_list_json_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, 
         L20:;
         out_g.stk->top = t84;
         out_g.hdr->len = t85;
-        sh_json_member_str_g_1865(t15.hdr, t15.stk, t16, t18.data, t18.len, t19.data, t19.len);
+        sh_json_member_str_g_1866(t15.hdr, t15.stk, t16, t18.data, t18.len, t19.data, t19.len);
         t84 = out_g.stk->top;
         t85 = out_g.hdr->len;
         t29.data = ((uint8_t *)k_str2406); t29.len = 4;
@@ -18059,7 +18059,7 @@ K_SHARD_FN uint8_t cq_is_test_fn_g(k_u32 fid_g) {
     return t17;
 }
 
-K_SHARD_FN uint8_t fs_read_source_g_1894(void *__restrict path_g_data, int64_t path_g_len, k_rhdr *__restrict out_g_hdr, k_stack *out_g_stk, int64_t k_sp) {
+K_SHARD_FN uint8_t fs_read_source_g_1895(void *__restrict path_g_data, int64_t path_g_len, k_rhdr *__restrict out_g_hdr, k_stack *out_g_stk, int64_t k_sp) {
     sl_u8 path_g; path_g.data = path_g_data; path_g.len = path_g_len;
     k_rref out_g; out_g.hdr = out_g_hdr; out_g.stk = out_g_stk;
     k_rhdr raw_g;
@@ -19993,7 +19993,7 @@ K_SHARD_FN K_NOINLINE void ds_serialize_index_g(k_rhdr *out_g_hdr, k_stack *out_
     return;
 }
 
-K_SHARD_FN sl_u8 fs_dir_of_g_1902(void *__restrict path_g_data, int64_t path_g_len) {
+K_SHARD_FN sl_u8 fs_dir_of_g_1903(void *__restrict path_g_data, int64_t path_g_len) {
     sl_u8 path_g; path_g.data = path_g_data; path_g.len = path_g_len;
     k_i64 i_g;
     sl_u8 t6;
@@ -20168,7 +20168,7 @@ K_SHARD_FN uint8_t fs_make_dirs_g(void *path_g_data, int64_t path_g_len, int64_t
     return t41;
 }
 
-K_SHARD_FN k_i64 klang_sh_host_lock_acquire_g_1906(void *path_g_data, int64_t path_g_len, void *waiting_g_data, int64_t waiting_g_len, k_i64 mode_g, int64_t k_sp) {
+K_SHARD_FN k_i64 klang_sh_host_lock_acquire_g_1907(void *path_g_data, int64_t path_g_len, void *waiting_g_data, int64_t waiting_g_len, k_i64 mode_g, int64_t k_sp) {
     sl_u8 path_g; path_g.data = path_g_data; path_g.len = path_g_len;
     sl_u8 waiting_g; waiting_g.data = waiting_g_data; waiting_g.len = waiting_g_len;
     k_i64 rc_g;
@@ -20187,7 +20187,7 @@ K_SHARD_FN k_i64 klang_sh_host_lock_acquire_g_1906(void *path_g_data, int64_t pa
     k_i64 t12;
     uint8_t pushed_g = (uint8_t)((k_i64)((k_i64)((waiting_g.len))) > (k_i64)(0));
     if (pushed_g) {
-        klang_sh_host_progress_step_begin_g_1907(waiting_g.data, waiting_g.len, 0, k_sp + 0);
+        klang_sh_host_progress_step_begin_g_1908(waiting_g.data, waiting_g.len, 0, k_sp + 0);
     }
     path_g_2 = path_g;
     mode_g_2 = mode_g;
@@ -20220,7 +20220,7 @@ K_SHARD_FN k_i64 klang_sh_host_lock_acquire_g_1906(void *path_g_data, int64_t pa
             t8 = t5;
             t9 = (path_g_2.len);
             t10 = mode_g_2;
-            t11 = k_fptr_1931(t4, t8, t9, t10);
+            t11 = k_fptr_1932(t4, t8, t9, t10);
             rc_g = t11;
         }
     }
@@ -20231,7 +20231,7 @@ K_SHARD_FN k_i64 klang_sh_host_lock_acquire_g_1906(void *path_g_data, int64_t pa
     return t12;
 }
 
-K_SHARD_FN void klang_sh_host_progress_step_begin_g_1907(void *label_g_data, int64_t label_g_len, k_i64 announce_g, int64_t k_sp) {
+K_SHARD_FN void klang_sh_host_progress_step_begin_g_1908(void *label_g_data, int64_t label_g_len, k_i64 announce_g, int64_t k_sp) {
     sl_u8 label_g; label_g.data = label_g_data; label_g.len = label_g_len;
     k_u64 t0;
     k_u64 lp_g;
@@ -21121,7 +21121,7 @@ K_SHARD_FN void klang_sh_host_lock_release_g(k_i64 handle_g) {
     if ((uint8_t)(!((k_u64)((k_u64)(fp_g)) == (k_u64)(0)))) {
         t3 = fp_g;
         t4 = handle_g;
-        k_fptr_1937(t3, t4);
+        k_fptr_1938(t3, t4);
     }
     return;
 }
@@ -24738,7 +24738,7 @@ K_SHARD_FN void bce_verified_specs_g(int64_t k_sp) {
                             t95 = sf_g.col_g;
                             t96 = (((k_u32 *)((K_GL->g_bce_tot_owner_g.base)))[ci2_g]);
                             t97.data = ((uint8_t *)k_str2501); t97.len = 53;
-                            bce_fail_total_g_1962(t93, t94, t95, t96, t97.data, t97.len);
+                            bce_fail_total_g_1963(t93, t94, t95, t96, t97.data, t97.len);
                         }
                     } else {
                         if ((uint8_t)((k_i64)((k_i64)(nxt_g_3)) < (k_i64)(n_g))) {
@@ -24810,7 +24810,7 @@ K_SHARD_FN void bce_verified_specs_g(int64_t k_sp) {
                                 t116 = sf_g.col_g;
                                 t117 = (((k_u32 *)((K_GL->g_bce_tot_owner_g.base)))[ci2_g]);
                                 t118.data = ((uint8_t *)k_str2502); t118.len = 56;
-                                bce_fail_total_g_1962(t114, t115, t116, t117, t118.data, t118.len);
+                                bce_fail_total_g_1963(t114, t115, t116, t117, t118.data, t118.len);
                             }
                         }
                     }
@@ -25634,7 +25634,7 @@ K_SHARD_FN void bce_chain_of_in_g(void *in_specs_g_data, int64_t in_specs_g_len,
     return;
 }
 
-K_SHARD_FN void bce_fail_total_g_1962(k_i32 fileidx_g, k_u32 line_g, k_u32 col_g, k_u32 tot_fn_g, void *why_g_data, int64_t why_g_len) {
+K_SHARD_FN void bce_fail_total_g_1963(k_i32 fileidx_g, k_u32 line_g, k_u32 col_g, k_u32 tot_fn_g, void *why_g_data, int64_t why_g_len) {
     sl_u8 why_g; why_g.data = why_g_data; why_g.len = why_g_len;
     k_i64 i_g;
     BceKeptCheck_g f_g;
@@ -30962,7 +30962,7 @@ K_SHARD_FN uint8_t bce_walk_g(k_u32 nid_g, int64_t k_sp) {
             K_GL->g_bce_tmp_why_g.len += t56;
             t58.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t58.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
             (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t689;
-            bce_expr_text_into_g_2122(t58.hdr, t58.stk, n_g.b_g);
+            bce_expr_text_into_g_2123(t58.hdr, t58.stk, n_g.b_g);
             t689 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
             int64_t t59 = 29;
             k_memcpy(t689, ((uint8_t *)k_str2506), (size_t)((t59) * 1));
@@ -30975,7 +30975,7 @@ K_SHARD_FN uint8_t bce_walk_g(k_u32 nid_g, int64_t k_sp) {
             int64_t t63 = 0;
             int64_t t64 = t62;
             t65.data = (uint8_t *)(t61) + t63; t65.len = t64 - t63;
-            bce_abort_in_abortfree_g_2124(n_g.fileidx_g, n_g.line_g, n_g.col_g, t65.data, t65.len);
+            bce_abort_in_abortfree_g_2125(n_g.fileidx_g, n_g.line_g, n_g.col_g, t65.data, t65.len);
             (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t689;
         }
         L48:;
@@ -30999,7 +30999,7 @@ K_SHARD_FN uint8_t bce_walk_g(k_u32 nid_g, int64_t k_sp) {
             K_GL->g_bce_tmp_why_g.len += t70;
             t72.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t72.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
             (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t690;
-            bce_expr_text_into_g_2122(t72.hdr, t72.stk, n_g.b_g);
+            bce_expr_text_into_g_2123(t72.hdr, t72.stk, n_g.b_g);
             t690 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
             int64_t t73 = 19;
             k_memcpy(t690, ((uint8_t *)k_str2508), (size_t)((t73) * 1));
@@ -31012,7 +31012,7 @@ K_SHARD_FN uint8_t bce_walk_g(k_u32 nid_g, int64_t k_sp) {
             int64_t t77 = 0;
             int64_t t78 = t76;
             t79.data = (uint8_t *)(t75) + t77; t79.len = t78 - t77;
-            bce_abort_in_abortfree_g_2124(n_g.fileidx_g, n_g.line_g, n_g.col_g, t79.data, t79.len);
+            bce_abort_in_abortfree_g_2125(n_g.fileidx_g, n_g.line_g, n_g.col_g, t79.data, t79.len);
             (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t690;
         }
         L66:;
@@ -32027,7 +32027,7 @@ K_SHARD_FN uint8_t bce_walk_g(k_u32 nid_g, int64_t k_sp) {
                     K_GL->g_bce_tmp_why_g.len += t298;
                     t300.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t300.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                     (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t695;
-                    bce_expr_text_into_g_2122(t300.hdr, t300.stk, n_g.c_g);
+                    bce_expr_text_into_g_2123(t300.hdr, t300.stk, n_g.c_g);
                     t695 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                 } else {
                     int64_t t301 = 50;
@@ -32043,7 +32043,7 @@ K_SHARD_FN uint8_t bce_walk_g(k_u32 nid_g, int64_t k_sp) {
                     int64_t t305 = 0;
                     int64_t t306 = t304;
                     t307.data = (uint8_t *)(t303) + t305; t307.len = t306 - t305;
-                    bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 8, 1, t307.data, t307.len);
+                    bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 8, 1, t307.data, t307.len);
                 }
             } else {
                 if ((uint8_t)(!((k_u32)((k_u32)(n_g.c_g)) == (k_u32)(4294967295LL)))) {
@@ -32055,7 +32055,7 @@ K_SHARD_FN uint8_t bce_walk_g(k_u32 nid_g, int64_t k_sp) {
                     K_GL->g_bce_tmp_why_g.len += t308;
                     t310.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t310.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                     (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t695;
-                    bce_expr_text_into_g_2122(t310.hdr, t310.stk, n_g.c_g);
+                    bce_expr_text_into_g_2123(t310.hdr, t310.stk, n_g.c_g);
                     t695 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                 } else {
                     int64_t t311 = 64;
@@ -32071,14 +32071,14 @@ K_SHARD_FN uint8_t bce_walk_g(k_u32 nid_g, int64_t k_sp) {
                     int64_t t315 = 0;
                     int64_t t316 = t314;
                     t317.data = (uint8_t *)(t313) + t315; t317.len = t316 - t315;
-                    bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 8, 0, t317.data, t317.len);
+                    bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 8, 0, t317.data, t317.len);
                 }
                 uint8_t *t318 = (K_GL->g_bce_tmp_why_g.base);
                 int64_t t319 = (K_GL->g_bce_tmp_why_g.len);
                 int64_t t320 = 0;
                 int64_t t321 = t319;
                 t322.data = (uint8_t *)(t318) + t320; t322.len = t321 - t320;
-                bce_fail_total_g_1962(n_g.fileidx_g, n_g.line_g, n_g.col_g, tot_fn_g, t322.data, t322.len);
+                bce_fail_total_g_1963(n_g.fileidx_g, n_g.line_g, n_g.col_g, tot_fn_g, t322.data, t322.len);
             }
             (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t695;
             (&K_GL->k_gstk_g_bce_loop_decs_g)->top = t696;
@@ -32133,9 +32133,9 @@ K_SHARD_FN uint8_t bce_walk_g(k_u32 nid_g, int64_t k_sp) {
                 t331.data = ((uint8_t *)k_str2513); t331.len = 88;
                 why_lp_g = t331;
                 if (K_GL->g_bce_collect_claims_g) {
-                    bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 8, 0, why_lp_g.data, why_lp_g.len);
+                    bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 8, 0, why_lp_g.data, why_lp_g.len);
                 }
-                bce_fail_total_g_1962(n_g.fileidx_g, n_g.line_g, n_g.col_g, tot_fn_g_2, why_lp_g.data, why_lp_g.len);
+                bce_fail_total_g_1963(n_g.fileidx_g, n_g.line_g, n_g.col_g, tot_fn_g_2, why_lp_g.data, why_lp_g.len);
             }
         }
         K_GL->g_bce_loopdepth_g = k_add_i32(K_GL->g_bce_loopdepth_g, 1, k_file29, 3256);
@@ -48045,7 +48045,7 @@ K_SHARD_FN uint8_t bce_div_provably_safe_g(k_u32 a_nid_g, k_u32 b_nid_g, k_u32 o
     return t35;
 }
 
-K_SHARD_FN void bce_expr_text_into_g_2122(k_rhdr *out_g_hdr, k_stack *out_g_stk, k_u32 nid_in_g) {
+K_SHARD_FN void bce_expr_text_into_g_2123(k_rhdr *out_g_hdr, k_stack *out_g_stk, k_u32 nid_in_g) {
     k_rref out_g; out_g.hdr = out_g_hdr; out_g.stk = out_g_stk;
     k_u32 nid_g;
     k_u32 t0;
@@ -48161,7 +48161,7 @@ K_SHARD_FN void bce_expr_text_into_g_2122(k_rhdr *out_g_hdr, k_stack *out_g_stk,
                 out_g.stk->top = t120;
                 out_g.hdr->len = t121;
             }
-            bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, obj_g);
+            bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, obj_g);
             if (par_g) {
                 uint8_t *t122 = out_g.stk->top;
                 int64_t t123 = out_g.hdr->len;
@@ -48234,7 +48234,7 @@ K_SHARD_FN void bce_expr_text_into_g_2122(k_rhdr *out_g_hdr, k_stack *out_g_stk,
             out_g.stk->top = t128;
             out_g.hdr->len = t129;
         }
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, obj_g_2);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, obj_g_2);
         if (par_g_2) {
             uint8_t *t130 = out_g.stk->top;
             int64_t t131 = out_g.hdr->len;
@@ -48253,7 +48253,7 @@ K_SHARD_FN void bce_expr_text_into_g_2122(k_rhdr *out_g_hdr, k_stack *out_g_stk,
         if (K_UNLIKELY(t39 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t39);
         out_g.stk->top += t39;
         out_g.hdr->len++;
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, n_g.b_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, n_g.b_g);
         uint8_t t40 = 93;
         *(uint8_t *)out_g.stk->top = t40;
         uint64_t t41 = (uint64_t)(1);
@@ -48288,7 +48288,7 @@ K_SHARD_FN void bce_expr_text_into_g_2122(k_rhdr *out_g_hdr, k_stack *out_g_stk,
             out_g.stk->top = t132;
             out_g.hdr->len = t133;
         }
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, obj_g_3);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, obj_g_3);
         if (par_g_3) {
             uint8_t *t134 = out_g.stk->top;
             int64_t t135 = out_g.hdr->len;
@@ -48320,7 +48320,7 @@ K_SHARD_FN void bce_expr_text_into_g_2122(k_rhdr *out_g_hdr, k_stack *out_g_stk,
                 out_g.stk->top = t136;
                 out_g.hdr->len = t137;
             }
-            bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, n_g.b_g);
+            bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, n_g.b_g);
         }
         int64_t t54 = 2;
         k_memcpy(out_g.stk->top, ((uint8_t *)k_str132), (size_t)((t54) * 1));
@@ -48341,7 +48341,7 @@ K_SHARD_FN void bce_expr_text_into_g_2122(k_rhdr *out_g_hdr, k_stack *out_g_stk,
                 out_g.stk->top = t138;
                 out_g.hdr->len = t139;
             }
-            bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, n_g.c_g);
+            bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, n_g.c_g);
         }
         uint8_t t58 = 93;
         *(uint8_t *)out_g.stk->top = t58;
@@ -48358,7 +48358,7 @@ K_SHARD_FN void bce_expr_text_into_g_2122(k_rhdr *out_g_hdr, k_stack *out_g_stk,
         if (K_UNLIKELY(t61 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t61);
         out_g.stk->top += t61;
         out_g.hdr->len++;
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, n_g.a_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, n_g.a_g);
         uint8_t t62 = 32;
         *(uint8_t *)out_g.stk->top = t62;
         uint64_t t63 = (uint64_t)(1);
@@ -48379,7 +48379,7 @@ K_SHARD_FN void bce_expr_text_into_g_2122(k_rhdr *out_g_hdr, k_stack *out_g_stk,
         if (K_UNLIKELY(t69 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t69);
         out_g.stk->top += t69;
         out_g.hdr->len++;
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, n_g.b_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, n_g.b_g);
         uint8_t t70 = 41;
         *(uint8_t *)out_g.stk->top = t70;
         uint64_t t71 = (uint64_t)(1);
@@ -48414,7 +48414,7 @@ K_SHARD_FN void bce_expr_text_into_g_2122(k_rhdr *out_g_hdr, k_stack *out_g_stk,
             out_g.stk->top = t140;
             out_g.hdr->len = t141;
         }
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, ch_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, ch_g);
         if (par_g_4) {
             uint8_t *t142 = out_g.stk->top;
             int64_t t143 = out_g.hdr->len;
@@ -48436,7 +48436,7 @@ K_SHARD_FN void bce_expr_text_into_g_2122(k_rhdr *out_g_hdr, k_stack *out_g_stk,
         if (K_UNLIKELY(t83 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t83);
         out_g.stk->top += t83;
         out_g.hdr->len++;
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, n_g.a_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, n_g.a_g);
         if ((uint8_t)(!((k_u16)((k_u16)((k_u16)((k_u16)((k_u16)(n_g.flags_g)) & (k_u16)(1)))) == (k_u16)(0)))) {
             t85.data = ((uint8_t *)k_str598); t85.len = 5;
             t84 = t85;
@@ -48461,7 +48461,7 @@ K_SHARD_FN void bce_expr_text_into_g_2122(k_rhdr *out_g_hdr, k_stack *out_g_stk,
         return;
     }
     if ((uint8_t)((uint8_t)((uint8_t)(k_g)) == (uint8_t)(10))) {
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, n_g.a_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, n_g.a_g);
         uint8_t t92 = 40;
         *(uint8_t *)out_g.stk->top = t92;
         uint64_t t93 = (uint64_t)(1);
@@ -48482,7 +48482,7 @@ K_SHARD_FN void bce_expr_text_into_g_2122(k_rhdr *out_g_hdr, k_stack *out_g_stk,
                 out_g.hdr->len += t97;
             }
             t99 = (k_i64)(k_add_u32((k_u32)(cd_g.args_off_g), i_g));
-            bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, (((k_u32 *)((K_GL->g_ast_node_ids_g.base)))[K_IDX((int64_t)(t99), (K_GL->g_ast_node_ids_g.len), k_file30, 1581)]));
+            bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, (((k_u32 *)((K_GL->g_ast_node_ids_g.base)))[K_IDX((int64_t)(t99), (K_GL->g_ast_node_ids_g.len), k_file30, 1581)]));
             i_g = k_add_u32(i_g, 1);
         }
         L95:;
@@ -48523,21 +48523,21 @@ K_SHARD_FN void bce_expr_text_into_g_2122(k_rhdr *out_g_hdr, k_stack *out_g_stk,
         if (K_UNLIKELY(t113 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t113);
         out_g.stk->top += t113;
         out_g.hdr->len += t112;
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, n_g.a_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, n_g.a_g);
         int64_t t114 = 2;
         k_memcpy(out_g.stk->top, ((uint8_t *)k_str132), (size_t)((t114) * 1));
         uint64_t t115 = (uint64_t)((t114) * 1);
         if (K_UNLIKELY(t115 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t115);
         out_g.stk->top += t115;
         out_g.hdr->len += t114;
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, n_g.b_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, n_g.b_g);
         int64_t t116 = 2;
         k_memcpy(out_g.stk->top, ((uint8_t *)k_str1054), (size_t)((t116) * 1));
         uint64_t t117 = (uint64_t)((t116) * 1);
         if (K_UNLIKELY(t117 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t117);
         out_g.stk->top += t117;
         out_g.hdr->len += t116;
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, n_g.c_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, n_g.c_g);
         return;
     }
     dump_node_g_823(out_g.hdr, out_g.stk, nid_g, 0);
@@ -48583,7 +48583,7 @@ K_SHARD_FN k_u32 bce_written_node_g(k_u32 nid_in_g) {
     return t7;
 }
 
-K_SHARD_FN void bce_abort_in_abortfree_g_2124(k_i32 fileidx_g, k_u32 line_g, k_u32 col_g, void *why_g_data, int64_t why_g_len) {
+K_SHARD_FN void bce_abort_in_abortfree_g_2125(k_i32 fileidx_g, k_u32 line_g, k_u32 col_g, void *why_g_data, int64_t why_g_len) {
     sl_u8 why_g; why_g.data = why_g_data; why_g.len = why_g_len;
     sl_BceSpan_g t4;
     k_i64 t5;
@@ -48713,7 +48713,7 @@ K_SHARD_FN void bce_abort_in_abortfree_g_2124(k_i32 fileidx_g, k_u32 line_g, k_u
         return;
     }
     if (K_GL->g_bce_collect_claims_g) {
-        bce_record_claim_check_g_2126(fileidx_g, line_g, col_g, 4, 0, why_g.data, why_g.len);
+        bce_record_claim_check_g_2127(fileidx_g, line_g, col_g, 4, 0, why_g.data, why_g.len);
     }
     i_g = 0;
     for (;;) {
@@ -48845,7 +48845,7 @@ K_SHARD_FN k_i64 bce_innermost_span_g(void *__restrict spans_g_data, int64_t spa
     return t12;
 }
 
-K_SHARD_FN void bce_record_claim_check_g_2126(k_i32 fileidx_g, k_u32 line_g, k_u32 col_g, uint8_t kind_g, uint8_t proven_g, void *why_g_data, int64_t why_g_len) {
+K_SHARD_FN void bce_record_claim_check_g_2127(k_i32 fileidx_g, k_u32 line_g, k_u32 col_g, uint8_t kind_g, uint8_t proven_g, void *why_g_data, int64_t why_g_len) {
     sl_u8 why_g; why_g.data = why_g_data; why_g.len = why_g_len;
     k_u32 sp_id_g;
     k_u32 fn_id_g;
@@ -48976,7 +48976,7 @@ K_SHARD_FN void bce_judge_index_g(k_u32 ix_nid_g, BceTerm_g lent_g) {
             int64_t t19 = 0;
             int64_t t20 = t18;
             t21.data = (uint8_t *)(t17) + t19; t21.len = t20 - t19;
-            bce_record_claim_check_g_2126(ix_g.fileidx_g, ix_g.line_g, ix_g.col_g, 0, proven_g, t21.data, t21.len);
+            bce_record_claim_check_g_2127(ix_g.fileidx_g, ix_g.line_g, ix_g.col_g, 0, proven_g, t21.data, t21.len);
             (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t32;
         }
         if (proven_g) goto L22;
@@ -49310,7 +49310,7 @@ K_SHARD_FN void bce_proven_why_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, k_u32 x_
         t44 += t5;
         out_g.stk->top = t43;
         out_g.hdr->len = t44;
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, x_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, x_g);
         t43 = out_g.stk->top;
         t44 = out_g.hdr->len;
         if ((uint8_t)((k_i64)((k_i64)(slack_g)) < (k_i64)(0))) {
@@ -49330,7 +49330,7 @@ K_SHARD_FN void bce_proven_why_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, k_u32 x_
         if ((uint8_t)(!((k_u32)((k_u32)(obj_g)) == (k_u32)(4294967295LL)))) {
             out_g.stk->top = t43;
             out_g.hdr->len = t44;
-            bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, obj_g);
+            bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, obj_g);
             t43 = out_g.stk->top;
             t44 = out_g.hdr->len;
         } else {
@@ -49366,7 +49366,7 @@ K_SHARD_FN void bce_proven_why_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, k_u32 x_
     t44 += t24;
     out_g.stk->top = t43;
     out_g.hdr->len = t44;
-    bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, x_g);
+    bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, x_g);
     t43 = out_g.stk->top;
     t44 = out_g.hdr->len;
     if ((uint8_t)((k_i64)((k_i64)(slack_g)) < (k_i64)(0))) {
@@ -49386,7 +49386,7 @@ K_SHARD_FN void bce_proven_why_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, k_u32 x_
     if ((uint8_t)(!((k_u32)((k_u32)(obj_g)) == (k_u32)(4294967295LL)))) {
         out_g.stk->top = t43;
         out_g.hdr->len = t44;
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, obj_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, obj_g);
         t43 = out_g.stk->top;
         t44 = out_g.hdr->len;
     } else {
@@ -49459,7 +49459,7 @@ K_SHARD_FN void bce_kept_why_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, k_u32 x_g,
         if ((uint8_t)(!((k_u32)((k_u32)(obj_g)) == (k_u32)(4294967295LL)))) {
             out_g.stk->top = t86;
             out_g.hdr->len = t87;
-            bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, obj_g);
+            bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, obj_g);
             t86 = out_g.stk->top;
             t87 = out_g.hdr->len;
         } else {
@@ -49500,7 +49500,7 @@ K_SHARD_FN void bce_kept_why_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, k_u32 x_g,
     {
         out_g.stk->top = t86;
         out_g.hdr->len = t87;
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, x_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, x_g);
         t86 = out_g.stk->top;
         t87 = out_g.hdr->len;
         int64_t t18 = 165;
@@ -49524,7 +49524,7 @@ K_SHARD_FN void bce_kept_why_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, k_u32 x_g,
         {
             out_g.stk->top = t86;
             out_g.hdr->len = t87;
-            bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, x_g);
+            bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, x_g);
             t86 = out_g.stk->top;
             t87 = out_g.hdr->len;
             int64_t t23 = 81;
@@ -49546,7 +49546,7 @@ K_SHARD_FN void bce_kept_why_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, k_u32 x_g,
         t87 += t25;
         out_g.stk->top = t86;
         out_g.hdr->len = t87;
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, x_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, x_g);
         t86 = out_g.stk->top;
         t87 = out_g.hdr->len;
         int64_t t27 = 4;
@@ -49558,7 +49558,7 @@ K_SHARD_FN void bce_kept_why_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, k_u32 x_g,
         if ((uint8_t)(!((k_u32)((k_u32)(obj_g)) == (k_u32)(4294967295LL)))) {
             out_g.stk->top = t86;
             out_g.hdr->len = t87;
-            bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, obj_g);
+            bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, obj_g);
             t86 = out_g.stk->top;
             t87 = out_g.hdr->len;
         } else {
@@ -49599,7 +49599,7 @@ K_SHARD_FN void bce_kept_why_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, k_u32 x_g,
         t87 += t42;
         out_g.stk->top = t86;
         out_g.hdr->len = t87;
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, x_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, x_g);
         t86 = out_g.stk->top;
         t87 = out_g.hdr->len;
         int64_t t44 = 5;
@@ -49620,7 +49620,7 @@ K_SHARD_FN void bce_kept_why_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, k_u32 x_g,
     t87 += t46;
     out_g.stk->top = t86;
     out_g.hdr->len = t87;
-    bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, x_g);
+    bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, x_g);
     t86 = out_g.stk->top;
     t87 = out_g.hdr->len;
     if ((uint8_t)((k_i64)((k_i64)(slack_g)) < (k_i64)(0))) {
@@ -49640,7 +49640,7 @@ K_SHARD_FN void bce_kept_why_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, k_u32 x_g,
     if ((uint8_t)(!((k_u32)((k_u32)(obj_g)) == (k_u32)(4294967295LL)))) {
         out_g.stk->top = t86;
         out_g.hdr->len = t87;
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, obj_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, obj_g);
         t86 = out_g.stk->top;
         t87 = out_g.hdr->len;
     } else {
@@ -49676,7 +49676,7 @@ K_SHARD_FN void bce_kept_why_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, k_u32 x_g,
         t87 += t67;
         out_g.stk->top = t86;
         out_g.hdr->len = t87;
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, x_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, x_g);
         t86 = out_g.stk->top;
         t87 = out_g.hdr->len;
         int64_t t69 = 6;
@@ -49698,7 +49698,7 @@ K_SHARD_FN void bce_kept_why_g(k_rhdr *out_g_hdr, k_stack *out_g_stk, k_u32 x_g,
         t87 += t71;
         out_g.stk->top = t86;
         out_g.hdr->len = t87;
-        bce_expr_text_into_g_2122(out_g.hdr, out_g.stk, obj_g);
+        bce_expr_text_into_g_2123(out_g.hdr, out_g.stk, obj_g);
         t86 = out_g.stk->top;
         t87 = out_g.hdr->len;
         int64_t t73 = 8;
@@ -50357,7 +50357,7 @@ K_SHARD_FN void bce_judge_index_cast_g(k_u32 ac_nid_g) {
             int64_t t27 = 0;
             int64_t t28 = t26;
             t29.data = (uint8_t *)(t25) + t27; t29.len = t28 - t27;
-            bce_record_claim_check_g_2126(ac_g.fileidx_g, ac_g.line_g, ac_g.col_g, 1, proven_g, t29.data, t29.len);
+            bce_record_claim_check_g_2127(ac_g.fileidx_g, ac_g.line_g, ac_g.col_g, 1, proven_g, t29.data, t29.len);
             (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t40;
         }
         if (proven_g) goto L30;
@@ -50686,7 +50686,7 @@ K_SHARD_FN void bce_judge_slice_g(k_u32 se_nid_g, BceTerm_g lent_g, BceTerm_g lo
             K_GL->g_bce_tmp_why_g.len += t33;
             t35.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t35.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
             (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t100;
-            bce_expr_text_into_g_2122(t35.hdr, t35.stk, se_g.a_g);
+            bce_expr_text_into_g_2123(t35.hdr, t35.stk, se_g.a_g);
             t100 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
             int64_t t36 = 4;
             k_memcpy(t100, ((uint8_t *)k_str2519), (size_t)((t36) * 1));
@@ -50703,7 +50703,7 @@ K_SHARD_FN void bce_judge_slice_g(k_u32 se_nid_g, BceTerm_g lent_g, BceTerm_g lo
             K_GL->g_bce_tmp_why_g.len += t38;
             t40.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t40.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
             (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t100;
-            bce_expr_text_into_g_2122(t40.hdr, t40.stk, se_nid_g);
+            bce_expr_text_into_g_2123(t40.hdr, t40.stk, se_nid_g);
             t100 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
             int64_t t41 = 2;
             k_memcpy(t100, ((uint8_t *)k_str642), (size_t)((t41) * 1));
@@ -50720,7 +50720,7 @@ K_SHARD_FN void bce_judge_slice_g(k_u32 se_nid_g, BceTerm_g lent_g, BceTerm_g lo
                 K_GL->g_bce_tmp_why_g.len += t43;
                 t45.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t45.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                 (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t100;
-                bce_expr_text_into_g_2122(t45.hdr, t45.stk, se_g.a_g);
+                bce_expr_text_into_g_2123(t45.hdr, t45.stk, se_g.a_g);
                 t100 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                 int64_t t46 = 36;
                 k_memcpy(t100, ((uint8_t *)k_str2522), (size_t)((t46) * 1));
@@ -50767,7 +50767,7 @@ K_SHARD_FN void bce_judge_slice_g(k_u32 se_nid_g, BceTerm_g lent_g, BceTerm_g lo
                             K_GL->g_bce_tmp_why_g.len += t57;
                             t59.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t59.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                             (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t100;
-                            bce_expr_text_into_g_2122(t59.hdr, t59.stk, se_g.a_g);
+                            bce_expr_text_into_g_2123(t59.hdr, t59.stk, se_g.a_g);
                             t100 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                             int64_t t60 = 4;
                             k_memcpy(t100, ((uint8_t *)k_str2519), (size_t)((t60) * 1));
@@ -50786,7 +50786,7 @@ K_SHARD_FN void bce_judge_slice_g(k_u32 se_nid_g, BceTerm_g lent_g, BceTerm_g lo
         int64_t t64 = 0;
         int64_t t65 = t63;
         t66.data = (uint8_t *)(t62) + t64; t66.len = t65 - t64;
-        bce_record_claim_check_g_2126(se_g.fileidx_g, se_g.line_g, se_g.col_g, 2, ok_g, t66.data, t66.len);
+        bce_record_claim_check_g_2127(se_g.fileidx_g, se_g.line_g, se_g.col_g, 2, ok_g, t66.data, t66.len);
         (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t100;
     }
     if (ok_g) goto L67;
@@ -50803,7 +50803,7 @@ K_SHARD_FN void bce_judge_slice_g(k_u32 se_nid_g, BceTerm_g lent_g, BceTerm_g lo
         K_GL->g_bce_tmp_why_g.len += t68;
         t70.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t70.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
         (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t101;
-        bce_expr_text_into_g_2122(t70.hdr, t70.stk, se_nid_g);
+        bce_expr_text_into_g_2123(t70.hdr, t70.stk, se_nid_g);
         t101 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
         int64_t t71 = 2;
         k_memcpy(t101, ((uint8_t *)k_str642), (size_t)((t71) * 1));
@@ -50820,7 +50820,7 @@ K_SHARD_FN void bce_judge_slice_g(k_u32 se_nid_g, BceTerm_g lent_g, BceTerm_g lo
             K_GL->g_bce_tmp_why_g.len += t73;
             t75.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t75.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
             (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t101;
-            bce_expr_text_into_g_2122(t75.hdr, t75.stk, se_g.a_g);
+            bce_expr_text_into_g_2123(t75.hdr, t75.stk, se_g.a_g);
             t101 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
             int64_t t76 = 36;
             k_memcpy(t101, ((uint8_t *)k_str2522), (size_t)((t76) * 1));
@@ -50867,7 +50867,7 @@ K_SHARD_FN void bce_judge_slice_g(k_u32 se_nid_g, BceTerm_g lent_g, BceTerm_g lo
                         K_GL->g_bce_tmp_why_g.len += t87;
                         t89.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t89.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                         (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t101;
-                        bce_expr_text_into_g_2122(t89.hdr, t89.stk, se_g.a_g);
+                        bce_expr_text_into_g_2123(t89.hdr, t89.stk, se_g.a_g);
                         t101 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                         int64_t t90 = 4;
                         k_memcpy(t101, ((uint8_t *)k_str2519), (size_t)((t90) * 1));
@@ -51798,7 +51798,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                     t126 = n_g.line_g;
                     t127 = n_g.col_g;
                     t128.data = ((uint8_t *)k_str2543); t128.len = 47;
-                    bce_abort_in_abortfree_g_2124(t125, t126, t127, t128.data, t128.len);
+                    bce_abort_in_abortfree_g_2125(t125, t126, t127, t128.data, t128.len);
                 }
             }
             L111:;
@@ -51868,7 +51868,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                             t151 = n_g.line_g;
                             t152 = n_g.col_g;
                             t153.data = ((uint8_t *)k_str2544); t153.len = 50;
-                            bce_abort_in_abortfree_g_2124(t150, t151, t152, t153.data, t153.len);
+                            bce_abort_in_abortfree_g_2125(t150, t151, t152, t153.data, t153.len);
                         }
                     }
                     L135:;
@@ -51969,7 +51969,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                 t184 = n_g.line_g;
                                 t185 = n_g.col_g;
                                 t186.data = ((uint8_t *)k_str2545); t186.len = 63;
-                                bce_abort_in_abortfree_g_2124(t183, t184, t185, t186.data, t186.len);
+                                bce_abort_in_abortfree_g_2125(t183, t184, t185, t186.data, t186.len);
                             }
                         }
                         L164:;
@@ -52067,7 +52067,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                             t216 = n_g.line_g;
                                             t217 = n_g.col_g;
                                             t218.data = ((uint8_t *)k_str2546); t218.len = 31;
-                                            bce_abort_in_abortfree_g_2124(t215, t216, t217, t218.data, t218.len);
+                                            bce_abort_in_abortfree_g_2125(t215, t216, t217, t218.data, t218.len);
                                         }
                                         L214:;
                                     }
@@ -52142,7 +52142,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                 t241 = n_g.line_g;
                                                 t242 = n_g.col_g;
                                                 t243.data = ((uint8_t *)k_str2547); t243.len = 38;
-                                                bce_abort_in_abortfree_g_2124(t240, t241, t242, t243.data, t243.len);
+                                                bce_abort_in_abortfree_g_2125(t240, t241, t242, t243.data, t243.len);
                                             }
                                         }
                                         L230:;
@@ -52227,7 +52227,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                         t268 = n_g.line_g;
                                                         t269 = n_g.col_g;
                                                         t270.data = ((uint8_t *)k_str2548); t270.len = 32;
-                                                        bce_abort_in_abortfree_g_2124(t267, t268, t269, t270.data, t270.len);
+                                                        bce_abort_in_abortfree_g_2125(t267, t268, t269, t270.data, t270.len);
                                                     }
                                                     L263:;
                                                     if (has_fill_g) goto L271;
@@ -52263,7 +52263,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                             t282 = n_g.line_g;
                                                             t283 = n_g.col_g;
                                                             t284.data = ((uint8_t *)k_str2549); t284.len = 53;
-                                                            bce_abort_in_abortfree_g_2124(t281, t282, t283, t284.data, t284.len);
+                                                            bce_abort_in_abortfree_g_2125(t281, t282, t283, t284.data, t284.len);
                                                         }
                                                     }
                                                     L271:;
@@ -52310,7 +52310,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                 t302 = n_g.line_g;
                                                                 t303 = n_g.col_g;
                                                                 t304.data = ((uint8_t *)k_str2550); t304.len = 51;
-                                                                bce_abort_in_abortfree_g_2124(t301, t302, t303, t304.data, t304.len);
+                                                                bce_abort_in_abortfree_g_2125(t301, t302, t303, t304.data, t304.len);
                                                             }
                                                         }
                                                         L289:;
@@ -52343,7 +52343,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                             t317 = n_g.line_g;
                                                             t318 = n_g.col_g;
                                                             t319.data = ((uint8_t *)k_str2551); t319.len = 31;
-                                                            bce_abort_in_abortfree_g_2124(t316, t317, t318, t319.data, t319.len);
+                                                            bce_abort_in_abortfree_g_2125(t316, t317, t318, t319.data, t319.len);
                                                         }
                                                         L309:;
                                                     }
@@ -52366,7 +52366,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                 t328.data = ((uint8_t *)k_str2553); t328.len = 35;
                                                                 t326 = t328;
                                                             }
-                                                            bce_abort_in_abortfree_g_2124(t323, t324, t325, t326.data, t326.len);
+                                                            bce_abort_in_abortfree_g_2125(t323, t324, t325, t326.data, t326.len);
                                                         }
                                                         L322:;
                                                     }
@@ -52392,7 +52392,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                     K_GL->g_bce_tmp_why_g.len += t333;
                                                                     t335.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t335.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                                                                     (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t667;
-                                                                    bce_expr_text_into_g_2122(t335.hdr, t335.stk, cond_g);
+                                                                    bce_expr_text_into_g_2123(t335.hdr, t335.stk, cond_g);
                                                                     t667 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                                                                     int64_t t336 = 1;
                                                                     k_memcpy(t667, ((uint8_t *)k_str118), (size_t)((t336) * 1));
@@ -52405,7 +52405,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                     int64_t t340 = 0;
                                                                     int64_t t341 = t339;
                                                                     t342.data = (uint8_t *)(t338) + t340; t342.len = t341 - t340;
-                                                                    bce_abort_in_abortfree_g_2124(n_g.fileidx_g, n_g.line_g, n_g.col_g, t342.data, t342.len);
+                                                                    bce_abort_in_abortfree_g_2125(n_g.fileidx_g, n_g.line_g, n_g.col_g, t342.data, t342.len);
                                                                     (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t667;
                                                                 }
                                                             }
@@ -52446,7 +52446,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                         K_GL->g_bce_tmp_why_g.len += t350;
                                                                         t352.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t352.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                                                                         (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t668;
-                                                                        bce_expr_text_into_g_2122(t352.hdr, t352.stk, cond_g_2);
+                                                                        bce_expr_text_into_g_2123(t352.hdr, t352.stk, cond_g_2);
                                                                         t668 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                                                                         if (K_GL->g_bce_collect_claims_g) {
                                                                             uint8_t *t353 = (K_GL->g_bce_tmp_why_g.base);
@@ -52454,7 +52454,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                             int64_t t355 = 0;
                                                                             int64_t t356 = t354;
                                                                             t357.data = (uint8_t *)(t353) + t355; t357.len = t356 - t355;
-                                                                            bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 3, 1, t357.data, t357.len);
+                                                                            bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 3, 1, t357.data, t357.len);
                                                                         }
                                                                     } else {
                                                                         int64_t t358 = 14;
@@ -52465,7 +52465,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                         K_GL->g_bce_tmp_why_g.len += t358;
                                                                         t360.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t360.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                                                                         (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t668;
-                                                                        bce_expr_text_into_g_2122(t360.hdr, t360.stk, cond_g_2);
+                                                                        bce_expr_text_into_g_2123(t360.hdr, t360.stk, cond_g_2);
                                                                         t668 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                                                                         if (K_GL->g_bce_collect_claims_g) {
                                                                             uint8_t *t361 = (K_GL->g_bce_tmp_why_g.base);
@@ -52473,7 +52473,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                             int64_t t363 = 0;
                                                                             int64_t t364 = t362;
                                                                             t365.data = (uint8_t *)(t361) + t363; t365.len = t364 - t363;
-                                                                            bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 3, 0, t365.data, t365.len);
+                                                                            bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 3, 0, t365.data, t365.len);
                                                                         }
                                                                         uint8_t *t366 = (K_GL->g_bce_tmp_why_g.base);
                                                                         int64_t t367 = (K_GL->g_bce_tmp_why_g.len);
@@ -52566,7 +52566,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                             }
                                                                             t389.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t389.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                                                                             (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t669;
-                                                                            bce_expr_text_into_g_2122(t389.hdr, t389.stk, cond_g_3);
+                                                                            bce_expr_text_into_g_2123(t389.hdr, t389.stk, cond_g_3);
                                                                             t669 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                                                                             if (K_GL->g_bce_collect_claims_g) {
                                                                                 uint8_t *t390 = (K_GL->g_bce_tmp_why_g.base);
@@ -52574,7 +52574,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                                 int64_t t392 = 0;
                                                                                 int64_t t393 = t391;
                                                                                 t394.data = (uint8_t *)(t390) + t392; t394.len = t393 - t392;
-                                                                                bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 5, 1, t394.data, t394.len);
+                                                                                bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 5, 1, t394.data, t394.len);
                                                                             }
                                                                         } else {
                                                                             int64_t t395 = 9;
@@ -52606,7 +52606,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                             K_GL->g_bce_tmp_why_g.len += t402;
                                                                             t404.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t404.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                                                                             (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t669;
-                                                                            bce_expr_text_into_g_2122(t404.hdr, t404.stk, cond_g_3);
+                                                                            bce_expr_text_into_g_2123(t404.hdr, t404.stk, cond_g_3);
                                                                             t669 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                                                                             if (K_GL->g_bce_collect_claims_g) {
                                                                                 uint8_t *t405 = (K_GL->g_bce_tmp_why_g.base);
@@ -52614,14 +52614,14 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                                 int64_t t407 = 0;
                                                                                 int64_t t408 = t406;
                                                                                 t409.data = (uint8_t *)(t405) + t407; t409.len = t408 - t407;
-                                                                                bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 5, 0, t409.data, t409.len);
+                                                                                bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 5, 0, t409.data, t409.len);
                                                                             }
                                                                             uint8_t *t410 = (K_GL->g_bce_tmp_why_g.base);
                                                                             int64_t t411 = (K_GL->g_bce_tmp_why_g.len);
                                                                             int64_t t412 = 0;
                                                                             int64_t t413 = t411;
                                                                             t414.data = (uint8_t *)(t410) + t412; t414.len = t413 - t412;
-                                                                            bce_abort_in_abortfree_g_2124(n_g.fileidx_g, n_g.line_g, n_g.col_g, t414.data, t414.len);
+                                                                            bce_abort_in_abortfree_g_2125(n_g.fileidx_g, n_g.line_g, n_g.col_g, t414.data, t414.len);
                                                                         }
                                                                         (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t669;
                                                                     }
@@ -52669,7 +52669,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                                 }
                                                                                 t427.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t427.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                                                                                 (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t672;
-                                                                                bce_expr_text_into_g_2122(t427.hdr, t427.stk, cond_g_4);
+                                                                                bce_expr_text_into_g_2123(t427.hdr, t427.stk, cond_g_4);
                                                                                 t672 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                                                                                 if (K_GL->g_bce_collect_claims_g) {
                                                                                     uint8_t *t428 = (K_GL->g_bce_tmp_why_g.base);
@@ -52677,7 +52677,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                                     int64_t t430 = 0;
                                                                                     int64_t t431 = t429;
                                                                                     t432.data = (uint8_t *)(t428) + t430; t432.len = t431 - t430;
-                                                                                    bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 6, 1, t432.data, t432.len);
+                                                                                    bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 6, 1, t432.data, t432.len);
                                                                                 }
                                                                             } else {
                                                                                 int64_t t433 = 14;
@@ -52688,7 +52688,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                                 K_GL->g_bce_tmp_why_g.len += t433;
                                                                                 t435.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t435.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                                                                                 (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t672;
-                                                                                bce_expr_text_into_g_2122(t435.hdr, t435.stk, cond_g_4);
+                                                                                bce_expr_text_into_g_2123(t435.hdr, t435.stk, cond_g_4);
                                                                                 t672 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                                                                                 if (K_GL->g_bce_collect_claims_g) {
                                                                                     uint8_t *t436 = (K_GL->g_bce_tmp_why_g.base);
@@ -52696,7 +52696,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                                     int64_t t438 = 0;
                                                                                     int64_t t439 = t437;
                                                                                     t440.data = (uint8_t *)(t436) + t438; t440.len = t439 - t438;
-                                                                                    bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 6, 0, t440.data, t440.len);
+                                                                                    bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 6, 0, t440.data, t440.len);
                                                                                 }
                                                                                 uint8_t *t441 = (K_GL->g_bce_tmp_why_g.base);
                                                                                 int64_t t442 = (K_GL->g_bce_tmp_why_g.len);
@@ -52732,7 +52732,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                                                                     t456.data = ((uint8_t *)k_str2558); t456.len = 12;
                                                                                     t454 = t456;
                                                                                 }
-                                                                                bce_abort_in_abortfree_g_2124(t451, t452, t453, t454.data, t454.len);
+                                                                                bce_abort_in_abortfree_g_2125(t451, t452, t453, t454.data, t454.len);
                                                                             }
                                                                             L450:;
                                                                             fell_g = 0;
@@ -52864,7 +52864,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                         t497 = n_g.col_g;
                         t498 = tot_fn_g;
                         t499.data = ((uint8_t *)k_str2559); t499.len = 52;
-                        bce_fail_total_g_1962(t495, t496, t497, t498, t499.data, t499.len);
+                        bce_fail_total_g_1963(t495, t496, t497, t498, t499.data, t499.len);
                     }
                 }
                 L492:;
@@ -52941,7 +52941,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                         K_GL->g_bce_tmp_why_g.len += t534;
                         t536.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t536.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                         (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t673;
-                        bce_expr_text_into_g_2122(t536.hdr, t536.stk, K_GL->g_bce_fn_dec_expr_g);
+                        bce_expr_text_into_g_2123(t536.hdr, t536.stk, K_GL->g_bce_fn_dec_expr_g);
                         t673 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                         if (K_GL->g_bce_collect_claims_g) {
                             uint8_t *t537 = (K_GL->g_bce_tmp_why_g.base);
@@ -52949,7 +52949,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                             int64_t t539 = 0;
                             int64_t t540 = t538;
                             t541.data = (uint8_t *)(t537) + t539; t541.len = t540 - t539;
-                            bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 8, 1, t541.data, t541.len);
+                            bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 8, 1, t541.data, t541.len);
                         }
                     } else {
                         int64_t t542 = 60;
@@ -52960,7 +52960,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                         K_GL->g_bce_tmp_why_g.len += t542;
                         t544.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t544.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                         (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t673;
-                        bce_expr_text_into_g_2122(t544.hdr, t544.stk, K_GL->g_bce_fn_dec_expr_g);
+                        bce_expr_text_into_g_2123(t544.hdr, t544.stk, K_GL->g_bce_fn_dec_expr_g);
                         t673 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                         if (K_GL->g_bce_collect_claims_g) {
                             uint8_t *t545 = (K_GL->g_bce_tmp_why_g.base);
@@ -52968,14 +52968,14 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                             int64_t t547 = 0;
                             int64_t t548 = t546;
                             t549.data = (uint8_t *)(t545) + t547; t549.len = t548 - t547;
-                            bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 8, 0, t549.data, t549.len);
+                            bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 8, 0, t549.data, t549.len);
                         }
                         uint8_t *t550 = (K_GL->g_bce_tmp_why_g.base);
                         int64_t t551 = (K_GL->g_bce_tmp_why_g.len);
                         int64_t t552 = 0;
                         int64_t t553 = t551;
                         t554.data = (uint8_t *)(t550) + t552; t554.len = t553 - t552;
-                        bce_fail_total_g_1962(n_g.fileidx_g, n_g.line_g, n_g.col_g, cfn_id_g, t554.data, t554.len);
+                        bce_fail_total_g_1963(n_g.fileidx_g, n_g.line_g, n_g.col_g, cfn_id_g, t554.data, t554.len);
                     }
                     (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t673;
                 }
@@ -53087,7 +53087,7 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                 }
                                 t605.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t605.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                                 (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t674;
-                                bce_expr_text_into_g_2122(t605.hdr, t605.stk, rc_g.expr_g);
+                                bce_expr_text_into_g_2123(t605.hdr, t605.stk, rc_g.expr_g);
                                 t674 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                                 if (K_GL->g_bce_collect_claims_g) {
                                     uint8_t *t606 = (K_GL->g_bce_tmp_why_g.base);
@@ -53095,14 +53095,14 @@ K_SHARD_FN uint8_t bce_walk_call_g(k_u32 nid_g, int64_t k_sp) {
                                     int64_t t608 = 0;
                                     int64_t t609 = t607;
                                     t610.data = (uint8_t *)(t606) + t608; t610.len = t609 - t608;
-                                    bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 5, 0, t610.data, t610.len);
+                                    bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 5, 0, t610.data, t610.len);
                                 }
                                 uint8_t *t611 = (K_GL->g_bce_tmp_why_g.base);
                                 int64_t t612 = (K_GL->g_bce_tmp_why_g.len);
                                 int64_t t613 = 0;
                                 int64_t t614 = t612;
                                 t615.data = (uint8_t *)(t611) + t613; t615.len = t614 - t613;
-                                bce_abort_in_abortfree_g_2124(n_g.fileidx_g, n_g.line_g, n_g.col_g, t615.data, t615.len);
+                                bce_abort_in_abortfree_g_2125(n_g.fileidx_g, n_g.line_g, n_g.col_g, t615.data, t615.len);
                             }
                         }
                         rci_g = k_add_u32(rci_g, 1);
@@ -57695,7 +57695,7 @@ K_SHARD_FN void bce_check_invs_at_g(k_i32 fileidx_g, k_u32 line_g, k_u32 col_g, 
             K_GL->g_bce_tmp_why_g.len += t19;
             t21.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t21.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
             (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t82;
-            bce_expr_text_into_g_2122(t21.hdr, t21.stk, iv_g.expr_g);
+            bce_expr_text_into_g_2123(t21.hdr, t21.stk, iv_g.expr_g);
             t82 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
             if (K_GL->g_bce_collect_claims_g) {
                 uint8_t *t22 = (K_GL->g_bce_tmp_why_g.base);
@@ -57703,7 +57703,7 @@ K_SHARD_FN void bce_check_invs_at_g(k_i32 fileidx_g, k_u32 line_g, k_u32 col_g, 
                 int64_t t24 = 0;
                 int64_t t25 = t23;
                 t26.data = (uint8_t *)(t22) + t24; t26.len = t25 - t24;
-                bce_record_claim_check_g_2126(fileidx_g, line_g, col_g, 7, 1, t26.data, t26.len);
+                bce_record_claim_check_g_2127(fileidx_g, line_g, col_g, 7, 1, t26.data, t26.len);
             }
         } else {
             int64_t t27 = 14;
@@ -57714,7 +57714,7 @@ K_SHARD_FN void bce_check_invs_at_g(k_i32 fileidx_g, k_u32 line_g, k_u32 col_g, 
             K_GL->g_bce_tmp_why_g.len += t27;
             t29.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t29.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
             (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t82;
-            bce_expr_text_into_g_2122(t29.hdr, t29.stk, iv_g.expr_g);
+            bce_expr_text_into_g_2123(t29.hdr, t29.stk, iv_g.expr_g);
             t82 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
             if (K_GL->g_bce_collect_claims_g) {
                 uint8_t *t30 = (K_GL->g_bce_tmp_why_g.base);
@@ -57722,7 +57722,7 @@ K_SHARD_FN void bce_check_invs_at_g(k_i32 fileidx_g, k_u32 line_g, k_u32 col_g, 
                 int64_t t32 = 0;
                 int64_t t33 = t31;
                 t34.data = (uint8_t *)(t30) + t32; t34.len = t33 - t32;
-                bce_record_claim_check_g_2126(fileidx_g, line_g, col_g, 7, 0, t34.data, t34.len);
+                bce_record_claim_check_g_2127(fileidx_g, line_g, col_g, 7, 0, t34.data, t34.len);
             }
             fileidx_g_2 = fileidx_g;
             line_g_2 = line_g;
@@ -60944,14 +60944,14 @@ K_SHARD_FN void bce_check_distinct_contract_g(k_u32 expr_nid_g, k_u32 fn_id_g, v
                     K_GL->g_bce_tmp_why_g.len += t21;
                     t23.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t23.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                     (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t69;
-                    bce_expr_text_into_g_2122(t23.hdr, t23.stk, expr_nid_g);
+                    bce_expr_text_into_g_2123(t23.hdr, t23.stk, expr_nid_g);
                     t69 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                     uint8_t *t24 = (K_GL->g_bce_tmp_why_g.base);
                     int64_t t25 = (K_GL->g_bce_tmp_why_g.len);
                     int64_t t26 = 0;
                     int64_t t27 = t25;
                     t28.data = (uint8_t *)(t24) + t26; t28.len = t27 - t26;
-                    bce_record_claim_check_g_2126(cn_g.fileidx_g, cn_g.line_g, cn_g.col_g, 5, 1, t28.data, t28.len);
+                    bce_record_claim_check_g_2127(cn_g.fileidx_g, cn_g.line_g, cn_g.col_g, 5, 1, t28.data, t28.len);
                     (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t69;
                 }
             } else {
@@ -60982,7 +60982,7 @@ K_SHARD_FN void bce_check_distinct_contract_g(k_u32 expr_nid_g, k_u32 fn_id_g, v
                     }
                     t36.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t36.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                     (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t70;
-                    bce_expr_text_into_g_2122(t36.hdr, t36.stk, expr_nid_g);
+                    bce_expr_text_into_g_2123(t36.hdr, t36.stk, expr_nid_g);
                     t70 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                     if (K_GL->g_bce_collect_claims_g) {
                         uint8_t *t37 = (K_GL->g_bce_tmp_why_g.base);
@@ -60990,7 +60990,7 @@ K_SHARD_FN void bce_check_distinct_contract_g(k_u32 expr_nid_g, k_u32 fn_id_g, v
                         int64_t t39 = 0;
                         int64_t t40 = t38;
                         t41.data = (uint8_t *)(t37) + t39; t41.len = t40 - t39;
-                        bce_record_claim_check_g_2126(cn_g.fileidx_g, cn_g.line_g, cn_g.col_g, 5, 0, t41.data, t41.len);
+                        bce_record_claim_check_g_2127(cn_g.fileidx_g, cn_g.line_g, cn_g.col_g, 5, 0, t41.data, t41.len);
                     }
                     uint8_t *t42 = (K_GL->g_bce_tmp_why_g.base);
                     int64_t t43 = (K_GL->g_bce_tmp_why_g.len);
@@ -61027,7 +61027,7 @@ K_SHARD_FN void bce_check_distinct_contract_g(k_u32 expr_nid_g, k_u32 fn_id_g, v
                         }
                         t54.hdr = (k_rhdr *)&K_GL->g_bce_tmp_why_g; t54.stk = (&K_GL->k_gstk_g_bce_tmp_why_g);
                         (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t71;
-                        bce_expr_text_into_g_2122(t54.hdr, t54.stk, expr_nid_g);
+                        bce_expr_text_into_g_2123(t54.hdr, t54.stk, expr_nid_g);
                         t71 = (&K_GL->k_gstk_g_bce_tmp_why_g)->top;
                         if (K_GL->g_bce_collect_claims_g) {
                             uint8_t *t55 = (K_GL->g_bce_tmp_why_g.base);
@@ -61035,14 +61035,14 @@ K_SHARD_FN void bce_check_distinct_contract_g(k_u32 expr_nid_g, k_u32 fn_id_g, v
                             int64_t t57 = 0;
                             int64_t t58 = t56;
                             t59.data = (uint8_t *)(t55) + t57; t59.len = t58 - t57;
-                            bce_record_claim_check_g_2126(cn_g.fileidx_g, cn_g.line_g, cn_g.col_g, 5, 0, t59.data, t59.len);
+                            bce_record_claim_check_g_2127(cn_g.fileidx_g, cn_g.line_g, cn_g.col_g, 5, 0, t59.data, t59.len);
                         }
                         uint8_t *t60 = (K_GL->g_bce_tmp_why_g.base);
                         int64_t t61 = (K_GL->g_bce_tmp_why_g.len);
                         int64_t t62 = 0;
                         int64_t t63 = t61;
                         t64.data = (uint8_t *)(t60) + t62; t64.len = t63 - t62;
-                        bce_abort_in_abortfree_g_2124(cn_g.fileidx_g, cn_g.line_g, cn_g.col_g, t64.data, t64.len);
+                        bce_abort_in_abortfree_g_2125(cn_g.fileidx_g, cn_g.line_g, cn_g.col_g, t64.data, t64.len);
                         (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t71;
                     }
                 }
@@ -71283,7 +71283,7 @@ K_SHARD_FN void bce_check_par_for_g(k_u32 nid_g, uint8_t ik_g, k_u32 iv_g, uint8
             int64_t t6 = 0;
             int64_t t7 = t5;
             t8.data = (uint8_t *)(t4) + t6; t8.len = t7 - t6;
-            bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 3, 0, t8.data, t8.len);
+            bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 3, 0, t8.data, t8.len);
         }
         (&K_GL->k_gstk_g_bce_tmp_why_g)->top = t85;
         K_GL->g_bce_tmp_why_g.len = t86;
@@ -71308,7 +71308,7 @@ K_SHARD_FN void bce_check_par_for_g(k_u32 nid_g, uint8_t ik_g, k_u32 iv_g, uint8
             int64_t t16 = 0;
             int64_t t17 = t15;
             t18.data = (uint8_t *)(t14) + t16; t18.len = t17 - t16;
-            bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 3, 0, t18.data, t18.len);
+            bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 3, 0, t18.data, t18.len);
         }
         uint8_t *t19 = (K_GL->g_bce_tmp_why_g.base);
         int64_t t20 = (t86);
@@ -71351,7 +71351,7 @@ K_SHARD_FN void bce_check_par_for_g(k_u32 nid_g, uint8_t ik_g, k_u32 iv_g, uint8
             int64_t t33 = 0;
             int64_t t34 = t32;
             t35.data = (uint8_t *)(t31) + t33; t35.len = t34 - t33;
-            bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 3, 0, t35.data, t35.len);
+            bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 3, 0, t35.data, t35.len);
         }
         uint8_t *t36 = (K_GL->g_bce_tmp_why_g.base);
         int64_t t37 = (t86);
@@ -71398,7 +71398,7 @@ K_SHARD_FN void bce_check_par_for_g(k_u32 nid_g, uint8_t ik_g, k_u32 iv_g, uint8
                     int64_t t53 = 0;
                     int64_t t54 = t52;
                     t55.data = (uint8_t *)(t51) + t53; t55.len = t54 - t53;
-                    bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 3, 0, t55.data, t55.len);
+                    bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 3, 0, t55.data, t55.len);
                 }
                 uint8_t *t56 = (K_GL->g_bce_tmp_why_g.base);
                 int64_t t57 = (t86);
@@ -71445,7 +71445,7 @@ K_SHARD_FN void bce_check_par_for_g(k_u32 nid_g, uint8_t ik_g, k_u32 iv_g, uint8
                     int64_t t71 = 0;
                     int64_t t72 = t70;
                     t73.data = (uint8_t *)(t69) + t71; t73.len = t72 - t71;
-                    bce_record_claim_check_g_2126(n_g.fileidx_g, n_g.line_g, n_g.col_g, 3, 0, t73.data, t73.len);
+                    bce_record_claim_check_g_2127(n_g.fileidx_g, n_g.line_g, n_g.col_g, 3, 0, t73.data, t73.len);
                 }
                 uint8_t *t74 = (K_GL->g_bce_tmp_why_g.base);
                 int64_t t75 = (t86);
@@ -71475,7 +71475,7 @@ K_SHARD_FN void bce_check_par_for_g(k_u32 nid_g, uint8_t ik_g, k_u32 iv_g, uint8
         uint8_t t82 = 3;
         uint8_t t83 = 1;
         t84.data = ((uint8_t *)k_str2573); t84.len = 61;
-        bce_record_claim_check_g_2126(t79, t80, t81, t82, t83, t84.data, t84.len);
+        bce_record_claim_check_g_2127(t79, t80, t81, t82, t83, t84.data, t84.len);
     }
     K_STACK(k_sp + 4)->top = r_idxs_g.base;
     K_STACK(k_sp + 3)->top = r_vids_g.base;
@@ -78922,7 +78922,7 @@ K_SHARD_FN uint8_t vn_verify_nowrap_fn_g(k_u32 fn_id_g, k_u32 sp_id_g, k_rhdr *d
                                 t132 = ct_g.expr_g;
                                 t133 = pname_g_2;
                                 t134.data = ((uint8_t *)k_str15); t134.len = 0;
-                                vn_expr_bounds_flt_g_2338(t132, t133.data, t133.len, t134.data, t134.len, &has_lo_g, &has_hi_g);
+                                vn_expr_bounds_flt_g_2339(t132, t133.data, t133.len, t134.data, t134.len, &has_lo_g, &has_hi_g);
                             }
                             ci_g = k_add_u32(ci_g, 1);
                         }
@@ -82959,7 +82959,7 @@ K_SHARD_FN k_u32 vn_mk_fresh_adt_g(r_u32 ctx_g_fn_id_g, r_u32 ctx_g_sp_id_g, r_u
     return t43;
 }
 
-K_SHARD_FN void vn_expr_bounds_flt_g_2338(k_u32 nid_g, void *pname_g_data, int64_t pname_g_len, void *fname_g_data, int64_t fname_g_len, r_b has_lo_g, r_b has_hi_g) {
+K_SHARD_FN void vn_expr_bounds_flt_g_2339(k_u32 nid_g, void *pname_g_data, int64_t pname_g_len, void *fname_g_data, int64_t fname_g_len, r_b has_lo_g, r_b has_hi_g) {
     sl_u8 pname_g; pname_g.data = pname_g_data; pname_g.len = pname_g_len;
     sl_u8 fname_g; fname_g.data = fname_g_data; fname_g.len = fname_g_len;
     k_i64 t2;
@@ -83008,7 +83008,7 @@ K_SHARD_FN void vn_expr_bounds_flt_g_2338(k_u32 nid_g, void *pname_g_data, int64
             goto L6;
             L4:;
             {
-                vn_expr_bounds_flt_g_2338(nid_g_2, pname_g_2.data, pname_g_2.len, fname_g_2.data, fname_g_2.len, has_lo_g_2, has_hi_g_2);
+                vn_expr_bounds_flt_g_2339(nid_g_2, pname_g_2.data, pname_g_2.len, fname_g_2.data, fname_g_2.len, has_lo_g_2, has_hi_g_2);
             }
             L6:;
         }
@@ -83026,7 +83026,7 @@ K_SHARD_FN void vn_expr_bounds_flt_g_2338(k_u32 nid_g, void *pname_g_data, int64
             goto L9;
             L7:;
             {
-                vn_expr_bounds_flt_g_2338(nid_g_3, pname_g_3.data, pname_g_3.len, fname_g_3.data, fname_g_3.len, has_lo_g_3, has_hi_g_3);
+                vn_expr_bounds_flt_g_2339(nid_g_3, pname_g_3.data, pname_g_3.len, fname_g_3.data, fname_g_3.len, has_lo_g_3, has_hi_g_3);
             }
             L9:;
         }
