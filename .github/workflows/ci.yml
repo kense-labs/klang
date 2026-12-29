@@ -123,6 +123,7 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm test
+          python build_vsix.py --check
 
   cordis:
     name: ${{ matrix.os }} / Cordis extension

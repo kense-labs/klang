@@ -62,8 +62,8 @@ has the configuration for Neovim, Helix and Emacs.
   button and **Run** status-bar button run the program in a task terminal,
   with stdin and clickable errors.
 - **Ctrl+Shift+B**, **F5**, and **Ctrl+F5** run with JIT while editing K
-  (**Cmd+Shift+B** for build on macOS). **K: Run with JIT** is also available
-  in VS Code's Run configuration picker.
+  (**Cmd+Shift+B** for build on macOS). Select **K: Debug** in
+  [Run and Debug](#run-and-debug-configurations) for breakpoints and stepping.
 - Without the language server, a lexical scan provides top-level
   declarations in Outline, breadcrumbs and Go to Symbol (**Ctrl+Shift+O**).
   Imports are also clickable, and are resolved root-relative,
@@ -75,8 +75,7 @@ has the configuration for Neovim, Helix and Emacs.
 The language server also completes names in scope and members after a `.`,
 finds references and calls, renames, shows inlay hints, folds, and formats:
 **Format Document** (Shift+Alt+F) lays the file out as `k format` does,
-and `"editor.formatOnSave": true` does it on every save. It does not provide
-debugging (`docs/design/language_server.md` has the plan). A
+and `"editor.formatOnSave": true` does it on every save. A
 function body that no instantiation reaches has no types: hover says so, and
 member completion there offers every field and function.
 
@@ -219,7 +218,14 @@ For a persistent task, add this to your project's `.vscode/tasks.json`:
 `.c` suffix. Tasks use process arguments directly, including paths with spaces.
 Use VS Code's task save behavior to save edited files before running custom tasks.
 
-## Run configurations
+## Run and debug configurations
+
+Select **K: Debug** in Run and Debug to launch the current file through
+`k dap`. Set a breakpoint in a K source file and use the Run and Debug
+picker to start the session. Set `klang.useRunKeybindings` to false if you
+want F5 to use the selected debugger. The adapter needs an `lldb-dap`
+that advertises `readMemory` support (tested with LLDB 20.1.2). Set the
+`lldbDapPath` launch option or `K_LLDB_DAP` to select the executable.
 
 Select **K: Run with JIT** in the Run and Debug configuration picker to use
 VS Code's native Run controls. This launches the same terminal task, using
@@ -239,7 +245,7 @@ configuration can choose a specific program:
 }
 ```
 
-Run configurations execute programs without breakpoints or stepping. Stop
+JIT configurations execute programs without breakpoints or stepping. Stop
 an executing program with **Tasks: Terminate Task** or its terminal's trash
 button. Program arguments still come from `klang.runArguments`.
 

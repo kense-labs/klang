@@ -286,8 +286,8 @@ function createMockVscode(initial = {}) {
     return mock;
 }
 
-function withMockedExtension(mockVscode, clientBehavior, fn) {
-    const extPath = require.resolve('../src/extension');
+function withMockedExtension(mockVscode, clientBehavior, fn, entry = '../src/extension') {
+    const extPath = require.resolve(entry);
     delete require.cache[extPath];
     const origLoad = Module._load;
     const mockLc = {
@@ -314,14 +314,31 @@ function withMockedExtension(mockVscode, clientBehavior, fn) {
         if (request === 'vscode-languageclient/node') return mockLc;
         return origLoad.apply(this, arguments);
     };
-    const ext = require('../src/extension');
     return Promise.resolve()
-        .then(() => fn(ext))
+        .then(() => fn(require(extPath)))
         .finally(() => {
             Module._load = origLoad;
             delete require.cache[extPath];
         });
 }
+
+test('debug registrations include DAP and JIT', async () => {
+    const mock = createMockVscode({ isTrusted: true, config: { useLanguageServer: false } });
+    await withMockedExtension(mock, {}, async ext => {
+        const subscriptions = [];
+        await ext.activate({ subscriptions });
+        try {
+            const { debugConfigs, dapFactories } = mock._state.providers;
+            const configs = debugConfigs[0].prov.provideDebugConfigurations();
+            assert.deepEqual(configs.map(c => [c.name, !!c.noDebug]),
+                [['K: Debug', false], ['K: Run with JIT', true]]);
+            assert.equal(dapFactories.length, 1);
+        } finally {
+            await ext.deactivate();
+            subscriptions.forEach(s => s.dispose());
+        }
+    }, process.env.K_VSIX_BUNDLE);
+});
 
 async function flush(ms = 120) {
     await new Promise(r => setTimeout(r, ms));

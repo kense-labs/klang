@@ -2,7 +2,7 @@
   "name": "klang-language",
   "displayName": "K Language",
   "description": "Syntax highlighting, the K language server (diagnostics as you type, hover, go to definition, symbols, semantic highlighting, signature help) and tasks for K.",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "publisher": "kense-labs",
   "license": "Apache-2.0",
   "repository": { "type": "git", "url": "https://github.com/kense-labs/klang.git", "directory": "vscode" },
