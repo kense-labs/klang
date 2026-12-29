@@ -2019,10 +2019,7 @@ static void k_raw_register_cleanup(void (*cleanup)(void)) {
     r = (k_raw_dtor_rec *)malloc(sizeof(*r));
     if (!r) k_panic("cannot allocate foreign thread cleanup");
     r->fn = cleanup;
-    if (!FlsSetValue(idx, r)) {
-        free(r);
-        k_panic("cannot register foreign thread cleanup");
-    }
+    if (!FlsSetValue(idx, r)) k_panic("cannot register foreign thread cleanup");
 }
 #else
 static pthread_mutex_t k_raw_init_mu = PTHREAD_MUTEX_INITIALIZER;
@@ -2049,10 +2046,7 @@ static void k_raw_register_cleanup(void (*cleanup)(void)) {
     r = (k_raw_dtor_rec *)malloc(sizeof(*r));
     if (!r) k_panic("cannot allocate foreign thread cleanup");
     r->fn = cleanup;
-    if (pthread_setspecific(k_raw_tls_key, r)) {
-        free(r);
-        k_panic("cannot register foreign thread cleanup");
-    }
+    if (pthread_setspecific(k_raw_tls_key, r)) k_panic("cannot register foreign thread cleanup");
 }
 #endif
 
@@ -17331,11 +17325,13 @@ static void *g_k_tls_default_client_ctx = NULL;
 
 static void *k_tls_get_default_client_ctx(void) {
     pthread_mutex_lock(&g_k_tls_mu);
-    void *ctx = g_k_tls_default_client_ctx;
-    pthread_mutex_unlock(&g_k_tls_mu);
-    if (ctx) return ctx;
-    ctx = g_k_tls.SSL_CTX_new(g_k_tls.TLS_client_method());
-    if (!ctx) return NULL;
+    if (g_k_tls_default_client_ctx) {
+        void *cached = g_k_tls_default_client_ctx;
+        pthread_mutex_unlock(&g_k_tls_mu);
+        return cached;
+    }
+    void *ctx = g_k_tls.SSL_CTX_new(g_k_tls.TLS_client_method());
+    if (!ctx) { pthread_mutex_unlock(&g_k_tls_mu); return NULL; }
     if (g_k_tls.SSL_CTX_ctrl) {
         g_k_tls.SSL_CTX_ctrl(ctx, 123 /* SSL_CTRL_SET_MIN_PROTO_VERSION */, 0x0303, NULL);
         g_k_tls.SSL_CTX_ctrl(ctx, 33  /* SSL_CTRL_MODE */, 3 /* PARTIAL_WRITE|ACCEPT_MOVING_WRITE_BUFFER */, NULL);
@@ -17354,13 +17350,6 @@ static void *k_tls_get_default_client_ctx(void) {
         }
     }
     if (g_k_tls.SSL_CTX_set_verify) g_k_tls.SSL_CTX_set_verify(ctx, 1 /* SSL_VERIFY_PEER */, NULL);
-    pthread_mutex_lock(&g_k_tls_mu);
-    if (g_k_tls_default_client_ctx) {
-        void *cached = g_k_tls_default_client_ctx;
-        pthread_mutex_unlock(&g_k_tls_mu);
-        g_k_tls.SSL_CTX_free(ctx);
-        return cached;
-    }
     g_k_tls_default_client_ctx = ctx;
     pthread_mutex_unlock(&g_k_tls_mu);
     return ctx;
