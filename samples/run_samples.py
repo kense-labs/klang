@@ -43,9 +43,26 @@ HERE = Path(__file__).resolve().parent
 def normalized(path):
     """A file's text with CRLF folded to LF, so the comparison does not depend
     on how the C runtime or git translated line ends."""
-    if not path.exists():
-        return None
     return tc.decode(path.read_bytes())
+
+
+def sample_name(path):
+    return re.sub(r"^\d+_", "", path.stem)
+
+
+def sample_files(directory, *, require_outputs):
+    """Validate the shared names before parallel jobs can write the same file."""
+    files = sorted(directory.glob("*.k"))
+    owners = {}
+    for path in files:
+        name = sample_name(path)
+        if name in owners:
+            raise ValueError(f"{owners[name].name} and {path.name} share the sample name {name}")
+        owners[name] = path
+        expected = directory / "expected" / f"{name}.out"
+        if require_outputs and not expected.is_file():
+            raise ValueError(f"missing expected output for {path.name}: {expected}")
+    return files
 
 
 def main():
@@ -86,6 +103,10 @@ def main():
     # Blessing rewrites the expected outputs from the compiled run, so the
     # JIT comparison against them has nothing to say until that has happened.
     jit = not args.no_jit and not args.bless
+    try:
+        files = sample_files(HERE, require_outputs=not args.bless and bool(cc or jit))
+    except ValueError as e:
+        ap.error(str(e))
 
     gendir = tc.REPO_ROOT / "build" / "gen" / args.profile / "samples"
     gendir.mkdir(parents=True, exist_ok=True)
@@ -110,7 +131,7 @@ def main():
         say = lines.append
         # The number prefix orders the files for reading; outputs, data and
         # headers go by the bare name.
-        name = re.sub(r"^\d+_", "", f.stem)
+        name = sample_name(f)
         cfile = gendir / f"{name}.c"
         efile = gendir / (name + tc.EXE_SUFFIX)
         infile = HERE / "data" / f"{name}.stdin"
@@ -143,7 +164,7 @@ def main():
                 failures += 1
             else:
                 want = normalized(expfile)
-                if want is not None and out.rstrip("\n") != want.rstrip("\n"):
+                if out.rstrip("\n") != want.rstrip("\n"):
                     say(f"FAIL sample-jit-expected {f.name}")
                     say(f"--- got:\n{out}\n--- want:\n{want}")
                     failures += 1
@@ -195,7 +216,7 @@ def main():
             say(f"ok   sample-blessed {f.name}")
             return lines, failures, nativeskips
         want = normalized(expfile)
-        if want is not None and got != want:
+        if got != want:
             say(f"FAIL sample-expected {f.name}")
             say(f"--- got:\n{got}\n--- want:\n{want}")
             return lines, failures + 1, nativeskips
@@ -204,7 +225,6 @@ def main():
 
     # Each sample's lines print as soon as it and the samples before it are
     # done, in the same order whatever the number of jobs.
-    files = sorted(HERE.glob("*.k"))
     if args.jobs > 1:
         pool = concurrent.futures.ThreadPoolExecutor(args.jobs)
         results = pool.map(sample, files)

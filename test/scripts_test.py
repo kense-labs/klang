@@ -284,6 +284,25 @@ SH_HITS: set[int] = set()
 # 1. scripts/pow10_table.py
 # ---------------------------------------------------------------------------
 
+class TestSampleOutputs(unittest.TestCase):
+    def test_expected_files(self):
+        samples = load_script_module(REPO_ROOT / "samples/run_samples.py", "run_samples")
+        samples.sample_files(samples.HERE, require_outputs=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "expected").mkdir()
+            (root / "34_cli.k").touch()
+            (root / "expected/34_cli.out").touch()
+            with self.assertRaisesRegex(ValueError, "missing expected output"):
+                samples.sample_files(root, require_outputs=True)
+            self.assertEqual(len(samples.sample_files(root, require_outputs=False)), 1)
+            (root / "expected/cli.out").touch()
+            samples.sample_files(root, require_outputs=True)
+            (root / "35_cli.k").touch()
+            with self.assertRaisesRegex(ValueError, "share the sample name"):
+                samples.sample_files(root, require_outputs=False)
+
+
 class TestPow10Table(unittest.TestCase):
     def test_leading_128_and_main(self):
         mod = MODS["pow10_table"]
