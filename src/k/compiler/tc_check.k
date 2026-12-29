@@ -12700,6 +12700,1138 @@ recursive fn tc_check_call(nid: u32, expected: u32) -> TcVal {
     return tc_finish_call(nid, n, plan, spec_id);
 }
 
+struct TcOverloadMatch {
+    fn_id:    u32 = NO_ID,
+    score:    i32 = -1,
+    ties:     i32 = 0,
+    nwritten: i64 = 0,
+}
+
+fn tc_consider_overload(best: TcOverloadMatch&, fid: u32, score: i32, nwritten: i64) {
+    if score > best.score {
+        best = TcOverloadMatch { fn_id: fid, score: score, ties: 1, nwritten: nwritten };
+    } else if score == best.score {
+        best.ties += 1;
+    }
+}
+
+// Probe the caller's candidate and argument slices. Each trial owns its
+// bindings and argument map. Only the two rankings survive the probe.
+fn tc_rank_call_candidates(nid: u32, cbase: i64, full_base: i64, full_cnt: i64) -> TcOverloadMatch, TcOverloadMatch {
+    var direct = TcOverloadMatch {};
+    var converting = TcOverloadMatch {};
+    let bbase = g_tc_extra_bnds.len;
+    let ambase = g_tc_argmap.len;
+    var ci = cbase;
+    while ci < g_tc_cands.len {
+        let cfid = g_tc_cands[ci];
+        let ok, sc, nw = tc_try_match_fn(cfid, nid, full_base, full_cnt, bbase, ambase);
+        if g_tc_extra_bnds.len > bbase { g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - bbase); }
+        if g_tc_argmap.len > ambase { g_tc_argmap.pop_n(g_tc_argmap.len - ambase); }
+        if tc_stopped() { break; }
+        if ok {
+            if sc >= 10000 {
+                tc_consider_overload(direct, cfid, sc, nw);
+            } else {
+                tc_consider_overload(converting, cfid, sc, nw);
+            }
+        }
+        ci += 1;
+    }
+    return direct, converting;
+}
+
+// Consume the winning argument map and return the specialization slice,
+// its regular parameter count, and the mask of synthesized defaults.
+// tc_finish_call owns the appended values, nodes and winning bindings.
+recursive fn tc_materialize_call_args(nid: u32, winner: TcOverloadMatch, named: bool,
+                                      full_base: i64, full_cnt: i64, bbase: i64, ambase: i64) -> i64, i64, i64, u64 {
+    let saved_on = g_tc_extra_on;
+    let saved_base = g_tc_extra_base;
+    defer {
+        g_tc_extra_base = saved_base;
+        g_tc_extra_on = saved_on;
+        if g_tc_argmap.len > ambase { g_tc_argmap.pop_n(g_tc_argmap.len - ambase); }
+    }
+
+    let f = g_ast_fns[winner.fn_id as i64];
+    if tc_stopped() || (!named && winner.nwritten == f.params_len) {
+        return full_base, full_cnt, winner.nwritten, 0;
+    }
+
+    // Named calls map arguments to parameter slots. Positional calls
+    // fill a prefix, followed by defaults evaluated in DefaultScope (§7.1).
+    g_tc_extra_base = bbase;
+    g_tc_extra_on = true;
+    let base = g_tc_arg_vals.len;
+    var defaults: u64 = 0;
+    var p:        u32 = 0;
+    while p < f.params_len {
+        var index: i64 = -1;
+        if named { index = g_tc_argmap[ambase + p]; }
+        else if p < winner.nwritten { index = p; }
+        if index >= 0 {
+            g_tc_arg_vals.push(g_tc_arg_vals[full_base + index]);
+            g_tc_arg_nodes.push(g_tc_arg_nodes[full_base + index]);
+        } else {
+            let pm = g_ast_params[(f.params_off + p) as i64];
+            let dty = if pm.type_id != NO_ID { tc_subst(pm.type_id) } else { NO_ID };
+            if pm.default_val != NO_ID {
+                var dv, d_nid = tc_check_param_default(nid, winner.fn_id, p, dty, bbase);
+                if tc_stopped() { return full_base, full_cnt, winner.nwritten, 0; }
+                if dty != NO_ID { dv.type_id = dty; }
+                g_tc_arg_vals.push(dv);
+                g_tc_arg_nodes.push(d_nid);
+            } else {
+                g_tc_arg_vals.push(if dty != NO_ID { tc_val_of(dty) } else { tc_val_void() });
+                g_tc_arg_nodes.push(NO_ID);
+            }
+            if p < 64 { defaults = defaults | ((1 as u64) << p); }
+        }
+        p += 1;
+    }
+
+    // Trailing function values follow all regular parameters (§7.6).
+    var tail = winner.nwritten;
+    while tail < full_cnt {
+        g_tc_arg_vals.push(g_tc_arg_vals[full_base + tail]);
+        g_tc_arg_nodes.push(g_tc_arg_nodes[full_base + tail]);
+        tail += 1;
+    }
+    return base, g_tc_arg_vals.len - base, f.params_len, defaults;
+}
+
+// Borrow the current argument slice until a task operation claims it.
+// A handled call (including an error) releases both stacks. On a miss
+// the caller still owns the slice and continues with ordinary resolution.
+struct TcCallScratch {
+    arg_base:  i64,
+    node_base: i64,
+    arg_cnt:   i64,
+}
+
+fn tc_release_call_args(args: TcCallScratch) {
+    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - args.arg_base);
+    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - args.node_base);
+}
+
+recursive fn tc_check_task_scope(nid: u32, n: AstNode, cd: AstCallData, args: TcCallScratch) -> TcVal {
+    if cd.trailing == NO_ID {
+        tc_release_call_args(args);
+        tc_error_node(nid, "task_scope takes tasks and a block");
+        return tc_val_void();
+    }
+    var tchk: i64 = 0;
+    while tchk < args.arg_cnt {
+        let tcv_ty = tc_decay_ref(g_tc_arg_vals[args.arg_base + tchk]).type_id;
+        let is_tk_arg = tcv_ty != NO_ID && (tc_is_erased_task_type(tcv_ty) ||
+                        (g_ast_types[tcv_ty as i64].kind == TY_STRUCT && g_ast_structs[g_ast_types[tcv_ty as i64].sub as i64].task_join != NO_ID));
+        if !is_tk_arg {
+            let bad_tan = g_tc_arg_nodes[args.node_base + tchk];
+            tc_release_call_args(args);
+            tc_error_node(bad_tan, "task_scope requires an owned task constructed by an async fn");
+            return tc_val_void();
+        }
+        tchk += 1;
+    }
+    let fv_node = cd.trailing;
+    let fv = g_ast_funvals[g_ast_nodes[fv_node as i64].b as i64];
+    let _ = tc_push_scope(SK_PLAIN, nid);
+    let task_ty = if args.arg_cnt > 0 { g_tc_arg_vals[args.arg_base].type_id } else { g_tc_prim_void };
+    // Remember task arg types and check borrowed/resize task inputs
+    let toff = g_tc_type_ids.len as u32;
+    let sr_off = g_tc_scope_res_runs.len as u32;
+    let sl_off = g_tc_scope_loan_runs.len as u32;
+    var ti: i64 = 0;
+    while ti < args.arg_cnt && !tc_stopped() {
+        let tan = g_tc_arg_nodes[args.node_base + ti];
+        tc_mark_task_consumed(tan);
+        let roff_i, rlen_i, loff_i, llen_i = tc_check_task_borrow_use(nid, tan, 2);
+        g_tc_scope_res_runs.push(TcScopeResizeRun { off: roff_i, len: rlen_i });
+        g_tc_scope_loan_runs.push(TcIdRun { off: loff_i, len: llen_i });
+        g_tc_type_ids.push(g_tc_arg_vals[args.arg_base + ti].type_id);
+        ti += 1;
+    }
+    let sr_len = (g_tc_scope_res_runs.len as u32) - sr_off;
+    let sl_len = (g_tc_scope_loan_runs.len as u32) - sl_off;
+    // Check peer aliasing between a scoped task's mutable array owner and any sibling task's inputs
+    ti = 0;
+    while ti < args.arg_cnt && !tc_stopped() {
+        let run_i = g_tc_scope_res_runs[sr_off + ti];
+        var oi_s: u32 = 0;
+        while oi_s < run_i.len && !tc_stopped() {
+            let own_i = g_tc_task_res_owners[(run_i.off + oi_s) as i64];
+            var tj: i64 = 0;
+            while tj < args.arg_cnt && !tc_stopped() {
+                if tj != ti {
+                    let peer_n = g_tc_arg_nodes[args.node_base + tj];
+                    if peer_n != NO_ID && g_ast_nodes[peer_n as i64].kind == NK_CALL &&
+                       (g_tc_nflags[peer_n as i64] & TCNF_HAS_CINFO) != 0 {
+                        let pci = g_tc_calls[g_tc_naux[peer_n as i64] as i64];
+                        var pk: u32 = 0;
+                        while pk < pci.task_args_len && !tc_stopped() {
+                            let ptar = g_tc_task_arg_roots[(pci.task_args_off + pk) as i64];
+                            if tc_task_resize_overlaps(own_i, ptar.roots) {
+                                tc_error_node(ptar.arg_node, "another scoped task may alias the mutable array");
+                                break;
+                            }
+                            pk += 1;
+                        }
+                    }
+                }
+                tj += 1;
+            }
+            oi_s += 1;
+        }
+        ti += 1;
+    }
+    // Reserve contiguous slots in g_tc_spec_ids up front so nested callee checks
+    // inside tc_resolve_task_join_spec_val cannot interleave entries.
+    let st_off = g_tc_spec_ids.len as u32;
+    ti = 0;
+    while ti < args.arg_cnt {
+        g_tc_spec_ids.push(NO_ID);
+        ti += 1;
+    }
+    let st_len = args.arg_cnt as u32;
+    ti = 0;
+    while ti < args.arg_cnt && !tc_stopped() {
+        let td = tc_decay_ref(g_tc_arg_vals[args.arg_base + ti]);
+        let tt = td.type_id;
+        if g_ast_types[tt as i64].kind == TY_STRUCT && g_ast_structs[g_ast_types[tt as i64].sub as i64].task_join != NO_ID {
+            g_tc_spec_ids[(st_off + (ti as u32)) as i64] = tc_resolve_task_join_spec_val(td, g_tc_arg_nodes[args.node_base + ti]);
+        } else if tc_is_erased_task_type(tt) {
+            g_tc_spec_ids[(st_off + (ti as u32)) as i64] = tc_erased_task_join_spec(tt, g_tc_arg_nodes[args.node_base + ti]);
+        }
+        ti += 1;
+    }
+    let sname = if fv.params_len > 0 { g_ast_params[fv.params_off as i64].name } else { ast_text_add("it") };
+    let svid = tc_declare_var(sname, task_ty, n.fileidx, n.line, n.col, false, RU_NONE, false);
+    g_tc_vars[svid as i64].task_scope = nid;
+    // Record TcCallInfo BEFORE checking fv.body so scope.step()/join() and rebuild checks can inspect tasks!
+    tc_record_call_info(nid, TcCallInfo {
+        fv_body:         fv.body,
+        scope_tasks_off: st_off,
+        scope_tasks_len: st_len,
+        scope_types_off: toff,
+        scope_res_off:   sr_off,
+        scope_res_len:   sr_len,
+        scope_loans_off: sl_off,
+        scope_loans_len: sl_len,
+        scope_ctrl:      svid,
+        flags:           CF_TASK_SCOPE,
+    });
+    let body_v = if !tc_stopped() { tc_check_expr(fv.body, NO_ID) } else { tc_val_void() };
+    if !tc_stopped() {
+        var eti: u32 = 0;
+        while eti < st_len && !tc_stopped() {
+            let tsp_ex = g_tc_spec_ids[(st_off + eti) as i64];
+            if tsp_ex != NO_ID && tsp_ex < (g_tc_specs.len as u32) && g_tc_specs[tsp_ex as i64].argtypes_len > 0 {
+                let p_ab = g_tc_arg_vals.len;
+                let p_nb = g_tc_arg_nodes.len;
+                g_tc_arg_vals.push(tc_val_of(g_tc_type_ids[g_tc_specs[tsp_ex as i64].argtypes_off as i64]));
+                g_tc_arg_nodes.push(nid);
+                let co_sb_s = g_tc_stores.len as u32;
+                let co_ob_s = g_tc_co_origins.len;
+                tc_apply_callee_shrinks(nid, tsp_ex, p_ab, p_nb, 1, "task scope", co_sb_s, co_ob_s, 0);
+                tc_apply_callee_grows(nid, tsp_ex, p_ab, 1, "task scope");
+                tc_apply_callee_rebinds(tsp_ex);
+                g_tc_arg_vals.pop();
+                g_tc_arg_nodes.pop();
+            }
+            eti += 1;
+        }
+        var dti_ex: i64 = 0;
+        while dti_ex < g_tc_scope_dyn_tasks.len && !tc_stopped() {
+            if g_tc_scope_dyn_tasks[dti_ex].scope_nid == nid {
+                let tsp_ex = g_tc_scope_dyn_tasks[dti_ex].spec_id;
+                if tsp_ex != NO_ID && tsp_ex < (g_tc_specs.len as u32) && g_tc_specs[tsp_ex as i64].argtypes_len > 0 {
+                    let p_ab = g_tc_arg_vals.len;
+                    let p_nb = g_tc_arg_nodes.len;
+                    g_tc_arg_vals.push(tc_val_of(g_tc_type_ids[g_tc_specs[tsp_ex as i64].argtypes_off as i64]));
+                    g_tc_arg_nodes.push(nid);
+                    let co_sb_s = g_tc_stores.len as u32;
+                    let co_ob_s = g_tc_co_origins.len;
+                    tc_apply_callee_shrinks(nid, tsp_ex, p_ab, p_nb, 1, "task scope", co_sb_s, co_ob_s, 0);
+                    tc_apply_callee_grows(nid, tsp_ex, p_ab, 1, "task scope");
+                    tc_apply_callee_rebinds(tsp_ex);
+                    g_tc_arg_vals.pop();
+                    g_tc_arg_nodes.pop();
+                }
+            }
+            dti_ex += 1;
+        }
+    }
+    if g_tc_kills.len > g_tc_kills_base { g_tc_kills.pop_n(g_tc_kills.len - g_tc_kills_base); }
+    tc_pop_scope();
+    tc_release_call_args(args);
+    g_tc_has_ownership = true;
+    tc_set_node_ty(nid, body_v.type_id);
+    return body_v;
+}
+
+recursive fn tc_try_scope_member(nid: u32, fname: AstSpan, recv_node: u32, recv_val: TcVal,
+                                 args: TcCallScratch) -> bool, TcVal {
+    if recv_node == NO_ID || g_ast_nodes[recv_node as i64].kind != NK_IDENT { return false, tc_val_void(); }
+    let rvid = g_tc_nsym[recv_node as i64];
+    if rvid == NO_ID || g_tc_vars[rvid as i64].task_scope == NO_ID { return false, tc_val_void(); }
+    let scope_nid = g_tc_vars[rvid as i64].task_scope;
+    var task_idx: i64 = 0;
+    if args.arg_cnt >= 1 && g_tc_arg_vals[args.arg_base].ck == CK_INT {
+        task_idx = g_tc_arg_vals[args.arg_base].ival;
+    }
+    let is_fin = ast_span_eq_str(fname, "finished") || ast_span_eq_str(fname, "is_done");
+    let is_step = ast_span_eq_str(fname, "step") || ast_span_eq_str(fname, "wait") ||
+                  ast_span_eq_str(fname, "wait_for") || ast_span_eq_str(fname, "poll");
+    let is_cancel = ast_span_eq_str(fname, "cancel");
+    let is_join = ast_span_eq_str(fname, "join");
+    let is_spawn = ast_span_eq_str(fname, "spawn");
+    let is_active = ast_span_eq_str(fname, "active");
+    let is_join_all = ast_span_eq_str(fname, "join_all");
+    if (is_step || is_cancel || is_join || is_spawn || is_join_all) && (g_tc_nflags[scope_nid as i64] & TCNF_HAS_CINFO) != 0 {
+        let sci_op = g_tc_calls[g_tc_naux[scope_nid as i64] as i64];
+        var sti_op: u32 = 0;
+        while sti_op < sci_op.scope_tasks_len && !tc_stopped() {
+            let tsp_op = g_tc_spec_ids[(sci_op.scope_tasks_off + sti_op) as i64];
+            if tsp_op != NO_ID && tsp_op < (g_tc_specs.len as u32) && g_tc_specs[tsp_op as i64].argtypes_len > 0 {
+                let p_ab = g_tc_arg_vals.len;
+                let p_nb = g_tc_arg_nodes.len;
+                g_tc_arg_vals.push(tc_val_of(g_tc_type_ids[g_tc_specs[tsp_op as i64].argtypes_off as i64]));
+                g_tc_arg_nodes.push(recv_node);
+                let co_sb_s = g_tc_stores.len as u32;
+                let co_ob_s = g_tc_co_origins.len;
+                tc_apply_callee_shrinks(nid, tsp_op, p_ab, p_nb, 1, "task scope", co_sb_s, co_ob_s, 0);
+                tc_apply_callee_grows(nid, tsp_op, p_ab, 1, "task scope");
+                tc_apply_callee_rebinds(tsp_op);
+                g_tc_arg_vals.pop();
+                g_tc_arg_nodes.pop();
+            }
+            sti_op += 1;
+        }
+        var dti_op: i64 = 0;
+        while dti_op < g_tc_scope_dyn_tasks.len && !tc_stopped() {
+            if g_tc_scope_dyn_tasks[dti_op].scope_nid == scope_nid {
+                let tsp_op = g_tc_scope_dyn_tasks[dti_op].spec_id;
+                if tsp_op != NO_ID && tsp_op < (g_tc_specs.len as u32) && g_tc_specs[tsp_op as i64].argtypes_len > 0 {
+                    let p_ab = g_tc_arg_vals.len;
+                    let p_nb = g_tc_arg_nodes.len;
+                    g_tc_arg_vals.push(tc_val_of(g_tc_type_ids[g_tc_specs[tsp_op as i64].argtypes_off as i64]));
+                    g_tc_arg_nodes.push(recv_node);
+                    let co_sb_s = g_tc_stores.len as u32;
+                    let co_ob_s = g_tc_co_origins.len;
+                    tc_apply_callee_shrinks(nid, tsp_op, p_ab, p_nb, 1, "task scope", co_sb_s, co_ob_s, 0);
+                    tc_apply_callee_grows(nid, tsp_op, p_ab, 1, "task scope");
+                    tc_apply_callee_rebinds(tsp_op);
+                    g_tc_arg_vals.pop();
+                    g_tc_arg_nodes.pop();
+                }
+            }
+            dti_op += 1;
+        }
+        if g_tc_kills.len > g_tc_kills_base { g_tc_kills.pop_n(g_tc_kills.len - g_tc_kills_base); }
+    }
+    if !is_step && !is_fin && !is_cancel && !is_join && !is_spawn && !is_active && !is_join_all {
+        tc_release_call_args(args);
+        tc_error_node(nid, "a task scope controller provides step, wait, wait_for, finished, cancel, join, spawn, active, and join_all");
+        return true, tc_val_void();
+    }
+    if is_spawn {
+        if args.arg_cnt < 1 || args.arg_cnt > 2 {
+            tc_release_call_args(args);
+            tc_error_node(nid, "spawn takes a void task and an optional i64 concurrency limit");
+            return true, tc_val_void();
+        }
+        let void_task_ty = tc_new_type(AstType {
+            kind:  TY_TASK,
+            flags: TYF_OWNS,
+        });
+        let _ = tc_adapt_val(g_tc_arg_nodes[args.node_base], g_tc_arg_vals[args.arg_base], void_task_ty);
+        if !tc_stopped() && args.arg_cnt == 2 {
+            let _ = tc_adapt_val(g_tc_arg_nodes[args.node_base + 1], g_tc_arg_vals[args.arg_base + 1], g_tc_prim_ints[IS_I64 as i64]);
+        }
+        if tc_stopped() {
+            tc_release_call_args(args);
+            return true, tc_val_void();
+        }
+        tc_mark_task_consumed(g_tc_arg_nodes[args.node_base]);
+        let dyn_sp = tc_erased_task_join_spec(void_task_ty, nid);
+        let td_sp = tc_decay_ref(g_tc_arg_vals[args.arg_base]);
+        let tt_sp = td_sp.type_id;
+        var eff_sp = dyn_sp;
+        if g_ast_types[tt_sp as i64].kind == TY_STRUCT && g_ast_structs[g_ast_types[tt_sp as i64].sub as i64].task_join != NO_ID {
+            let cjoin_sp = tc_resolve_task_join_spec_val(td_sp, g_tc_arg_nodes[args.node_base]);
+            if cjoin_sp != NO_ID { eff_sp = cjoin_sp; }
+        }
+        if !tc_stopped() && eff_sp != NO_ID && eff_sp < (g_tc_specs.len as u32) && g_tc_specs[eff_sp as i64].argtypes_len > 0 {
+            tc_record_scope_dyn_task(scope_nid, eff_sp);
+            let p_ab = g_tc_arg_vals.len;
+            let p_nb = g_tc_arg_nodes.len;
+            g_tc_arg_vals.push(tc_val_of(g_tc_type_ids[g_tc_specs[eff_sp as i64].argtypes_off as i64]));
+            g_tc_arg_nodes.push(recv_node);
+            let co_sb_s = g_tc_stores.len as u32;
+            let co_ob_s = g_tc_co_origins.len;
+            tc_apply_callee_shrinks(nid, eff_sp, p_ab, p_nb, 1, "task scope", co_sb_s, co_ob_s, 0);
+            tc_apply_callee_grows(nid, eff_sp, p_ab, 1, "task scope");
+            tc_apply_callee_rebinds(eff_sp);
+            g_tc_arg_vals.pop();
+            g_tc_arg_nodes.pop();
+        }
+        tc_record_call_info(nid, TcCallInfo { spec_id: dyn_sp, scope_ctrl: rvid, flags: CF_SCOPE_OP | CF_SCOPE_SPAWN });
+        tc_release_call_args(args);
+        tc_set_node_ty(nid, g_tc_prim_bool);
+        return true, tc_val_bool();
+    }
+    if is_active {
+        if args.arg_cnt != 0 {
+            tc_release_call_args(args);
+            tc_error_node(nid, "active takes no arguments");
+            return true, tc_val_void();
+        }
+        tc_record_call_info(nid, TcCallInfo { scope_ctrl: rvid, flags: CF_SCOPE_OP | CF_SCOPE_ACTIVE });
+        tc_release_call_args(args);
+        let i64t = g_tc_prim_ints[IS_I64 as i64];
+        tc_set_node_ty(nid, i64t);
+        return true, tc_val_of(i64t);
+    }
+    if is_join_all {
+        if args.arg_cnt != 0 {
+            tc_release_call_args(args);
+            tc_error_node(nid, "join_all takes no arguments");
+            return true, tc_val_void();
+        }
+        tc_record_call_info(nid, TcCallInfo { scope_ctrl: rvid, flags: CF_SCOPE_OP | CF_SCOPE_JOIN_ALL });
+        tc_release_call_args(args);
+        tc_set_node_ty(nid, g_tc_prim_void);
+        return true, tc_val_void();
+    }
+    if ast_span_eq_str(fname, "wait_for") {
+        if args.arg_cnt != 1 {
+            tc_release_call_args(args);
+            tc_error_node(nid, "wait_for takes 1 i64 timeout argument");
+            return true, tc_val_void();
+        }
+        let _ = tc_adapt_val(g_tc_arg_nodes[args.node_base], g_tc_arg_vals[args.arg_base], g_tc_prim_ints[IS_I64 as i64]);
+        if tc_stopped() {
+            tc_release_call_args(args);
+            return true, tc_val_void();
+        }
+    }
+    if is_step || is_fin {
+        let sfl = CF_SCOPE_OP |
+                  (if ast_span_eq_str(fname, "step") || ast_span_eq_str(fname, "poll") { CF_SCOPE_STEP }
+                   else if ast_span_eq_str(fname, "wait_for") { CF_SCOPE_WAITFOR }
+                   else if ast_span_eq_str(fname, "wait") { CF_SCOPE_WAIT }
+                   else { CF_SCOPE_FINISHED });
+        tc_record_call_info(nid, TcCallInfo { scope_ctrl: rvid, scope_slot: task_idx as u32, flags: sfl });
+        tc_release_call_args(args);
+        tc_set_node_ty(nid, g_tc_prim_bool);
+        return true, tc_val_bool();
+    }
+    if is_cancel {
+        tc_record_call_info(nid, TcCallInfo {
+            scope_ctrl: rvid,
+            scope_slot: task_idx as u32,
+            flags:      CF_SCOPE_OP | CF_SCOPE_CANCEL,
+        });
+        tc_release_call_args(args);
+        tc_set_node_ty(nid, g_tc_prim_void);
+        return true, tc_val_void();
+    }
+    if is_join {
+        let sc_cd = g_ast_calls[g_ast_nodes[scope_nid as i64].b as i64];
+        var ttid = tc_decay_ref(recv_val).type_id;
+        if task_idx >= 0 && task_idx < sc_cd.args_len && (g_tc_nflags[scope_nid as i64] & TCNF_HAS_CINFO) != 0 {
+            let st_toff = g_tc_calls[g_tc_naux[scope_nid as i64] as i64].scope_types_off;
+            ttid = tc_decay_ref(tc_val_of(g_tc_type_ids[st_toff + task_idx])).type_id;
+        }
+        tc_record_call_info(nid, TcCallInfo {
+            scope_ctrl: rvid,
+            scope_slot: task_idx as u32,
+            flags:      CF_SCOPE_OP | CF_SCOPE_JOIN,
+        });
+        tc_release_call_args(args);
+        let rty = g_ast_types[ttid as i64];
+        if rty.kind == TY_TASK {
+            let roff = g_tc_type_ids.len as u32;
+            var ri: u32 = 0;
+            while ri < rty.args_len {
+                g_tc_type_ids.push(g_ast_type_ids[(rty.args_off + ri) as i64]);
+                ri += 1;
+            }
+            g_tc_last_call_rets_off = roff;
+            g_tc_last_call_rets_len = rty.args_len;
+            if rty.args_len == 0 { tc_set_node_ty(nid, g_tc_prim_void); return true, tc_val_void(); }
+            let r0 = g_tc_type_ids[roff as i64];
+            tc_set_node_ty(nid, r0);
+            return true, tc_val_of(r0);
+        }
+        if rty.kind == TY_STRUCT && g_ast_structs[rty.sub as i64].task_join != NO_ID {
+            var jsp = NO_ID;
+            if task_idx >= 0 && task_idx < sc_cd.args_len && (g_tc_nflags[scope_nid as i64] & TCNF_HAS_CINFO) != 0 {
+                let sci_j = g_tc_calls[g_tc_naux[scope_nid as i64] as i64];
+                if task_idx < sci_j.scope_tasks_len {
+                    jsp = g_tc_spec_ids[sci_j.scope_tasks_off + task_idx];
+                }
+            }
+            if jsp == NO_ID {
+                let join_fn = g_ast_structs[rty.sub as i64].task_join;
+                g_tc_arg_vals.push(tc_val_of(ttid));
+                g_tc_arg_nodes.push(recv_node);
+                let bbase = g_tc_extra_bnds.len;
+                let st_decl = g_ast_structs[rty.sub as i64];
+                var gi: u32 = 0;
+                while gi < st_decl.generics_len && gi < rty.args_len {
+                    g_tc_extra_bnds.push(TcBind {
+                        name:    g_ast_gparams[(st_decl.generics_off + gi) as i64].name,
+                        type_id: g_ast_type_ids[(rty.args_off + gi) as i64],
+                    });
+                    gi += 1;
+                }
+                jsp = tc_get_or_create_spec(join_fn, args.arg_base, 1, 1, bbase, nid);
+                if g_tc_extra_bnds.len > bbase { g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - bbase); }
+                tc_release_call_args(args);
+            }
+            if tc_stopped() || jsp == NO_ID { return true, tc_val_void(); }
+            let sp = g_tc_specs[jsp as i64];
+            g_tc_nsym[nid as i64] = jsp;
+            g_tc_last_call_rets_off = sp.rets_off;
+            g_tc_last_call_rets_len = sp.rets_len;
+            if sp.rets_len == 0 { tc_set_node_ty(nid, g_tc_prim_void); return true, tc_val_void(); }
+            let r0 = g_tc_type_ids[sp.rets_off as i64];
+            tc_set_node_ty(nid, r0);
+            var rv = tc_val_of(r0);
+            if tc_is_ref_or_slice(r0) && (g_ast_types[r0 as i64].flags & TYF_CONST) == 0 {
+                rv.prov.flags = PRVF_WRITABLE;
+            }
+            return true, rv;
+        }
+        tc_set_node_ty(nid, g_tc_prim_void);
+        return true, tc_val_void();
+    }
+    return false, tc_val_void();
+}
+
+recursive fn tc_try_task_member(nid: u32, cd: AstCallData, fname: AstSpan, recv_node: u32,
+                                recv_val: TcVal, args: TcCallScratch) -> bool, TcVal {
+    let r_dec = tc_decay_ref(recv_val);
+    let rty = g_ast_types[r_dec.type_id as i64];
+    if rty.kind == TY_TASK {
+        if ast_span_eq_str(fname, "cancel") {
+            if args.arg_cnt > 0 || cd.trailing != NO_ID {
+                tc_release_call_args(args);
+                tc_error_node(nid, "task cancel takes no arguments");
+                return true, tc_val_void();
+            }
+            tc_mark_task_consumed(recv_node);
+            tc_record_call_info(nid, TcCallInfo { flags: CF_TASK_CANCEL });
+            tc_release_call_args(args);
+            tc_set_node_ty(nid, g_tc_prim_void);
+            return true, tc_val_void();
+        }
+        if ast_span_eq_str(fname, "join") || ast_span_eq_str(fname, "task#await_result") {
+            tc_mark_task_consumed(recv_node);
+            let is_aw = ast_span_eq_str(fname, "task#await_result") || cd.task_await != TAW_NONE;
+            tc_release_call_args(args);
+            let jsp = tc_erased_task_join_spec(r_dec.type_id, nid);
+            let sp = g_tc_specs[jsp as i64];
+            g_tc_nsym[nid as i64] = jsp;
+            var tv_off_e:  u32 = 0;
+            var tv_len_e:  u32 = 0;
+            var tlr_off_e: u32 = 0;
+            var tlr_len_e: u32 = 0;
+            if is_aw {
+                tv_off_e, tv_len_e, tlr_off_e, tlr_len_e = tc_snapshot_task_vals_and_loans();
+            }
+            tc_record_call_info(nid, TcCallInfo {
+                spec_id:         jsp,
+                rettypes_off:    sp.rets_off,
+                rettypes_len:    sp.rets_len,
+                task_vals_off:   tv_off_e,
+                task_vals_len:   tv_len_e,
+                task_lroots_off: tlr_off_e,
+                task_lroots_len: tlr_len_e,
+                flags:           (if is_aw { CF_TASK_AWAIT } else { 0 }) |
+                                 (if cd.decorator_await { CF_DECO_AWAIT } else { 0 }),
+            });
+            g_tc_last_call_rets_off = sp.rets_off;
+            g_tc_last_call_rets_len = sp.rets_len;
+            let co_sb_ej = g_tc_stores.len as u32;
+            let co_ob_ej = g_tc_co_origins.len;
+            tc_apply_callee_shrinks(nid, jsp, args.arg_base, args.node_base, 0, ast_str(fname), co_sb_ej, co_ob_ej, 0);
+            tc_apply_callee_grows(nid, jsp, args.arg_base, 0, ast_str(fname));
+            tc_apply_callee_rebinds(jsp);
+            if sp.rets_len == 0 { tc_set_node_ty(nid, g_tc_prim_void); return true, tc_val_void(); }
+            let r0 = g_tc_type_ids[sp.rets_off as i64];
+            tc_set_node_ty(nid, r0);
+            return true, tc_val_of(r0);
+        }
+    }
+    if rty.kind == TY_STRUCT && g_ast_structs[rty.sub as i64].task_join != NO_ID {
+        let join_fn = g_ast_structs[rty.sub as i64].task_join;
+        if ast_span_eq_str(fname, "cancel") {
+            if args.arg_cnt > 0 || cd.trailing != NO_ID {
+                tc_release_call_args(args);
+                tc_error_node(nid, "task cancel takes no arguments");
+                return true, tc_val_void();
+            }
+            tc_mark_task_consumed(recv_node);
+            tc_record_call_info(nid, TcCallInfo { flags: CF_TASK_CANCEL });
+            tc_release_call_args(args);
+            tc_set_node_ty(nid, g_tc_prim_void);
+            return true, tc_val_void();
+        }
+        if ast_span_eq_str(fname, "join") || ast_span_eq_str(fname, "task#await_result") {
+            tc_mark_task_consumed(recv_node);
+            let is_aw = ast_span_eq_str(fname, "task#await_result") || cd.task_await != TAW_NONE;
+            // Specialize task join helper with receiver as its single arg
+            g_tc_arg_vals.push(TcVal {});
+            g_tc_arg_nodes.push(NO_ID);
+            g_tc_arg_vals[args.arg_base] = r_dec;
+            g_tc_arg_nodes[args.node_base] = recv_node;
+            let bbase = g_tc_extra_bnds.len;
+            let st_decl = g_ast_structs[rty.sub as i64];
+            var gi: u32 = 0;
+            while gi < st_decl.generics_len && gi < rty.args_len {
+                g_tc_extra_bnds.push(TcBind {
+                    name:    g_ast_gparams[(st_decl.generics_off + gi) as i64].name,
+                    type_id: g_ast_type_ids[(rty.args_off + gi) as i64],
+                });
+                gi += 1;
+            }
+            let jsp = tc_get_or_create_spec(join_fn, args.arg_base, 1, 1, bbase, nid);
+            if g_tc_extra_bnds.len > bbase { g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - bbase); }
+            if tc_stopped() || jsp == NO_ID {
+                tc_release_call_args(args);
+                return true, tc_val_void();
+            }
+            let _, _, loff_j, llen_j = tc_check_task_borrow_use(nid, recv_node, if cd.task_await == TAW_CHILD { 1 } else { 0 });
+            if tc_stopped() {
+                tc_release_call_args(args);
+                return true, tc_val_void();
+            }
+            let sp = g_tc_specs[jsp as i64];
+            g_tc_nsym[nid as i64] = jsp;
+            var tv_off_c:  u32 = 0;
+            var tv_len_c:  u32 = 0;
+            var tlr_off_c: u32 = 0;
+            var tlr_len_c: u32 = 0;
+            if is_aw {
+                tv_off_c, tv_len_c, tlr_off_c, tlr_len_c = tc_snapshot_task_vals_and_loans();
+            }
+            tc_record_call_info(nid, TcCallInfo {
+                spec_id:         jsp,
+                rettypes_off:    sp.rets_off,
+                rettypes_len:    sp.rets_len,
+                task_vals_off:   tv_off_c,
+                task_vals_len:   tv_len_c,
+                task_lroots_off: tlr_off_c,
+                task_lroots_len: tlr_len_c,
+                task_loans_off:  loff_j,
+                task_loans_len:  llen_j,
+                flags:           (if is_aw { CF_TASK_AWAIT } else { 0 }) |
+                                 (if cd.decorator_await { CF_DECO_AWAIT } else { 0 }),
+            });
+            g_tc_last_call_rets_off = sp.rets_off;
+            g_tc_last_call_rets_len = sp.rets_len;
+            let co_sb_tj = g_tc_stores.len as u32;
+            let co_ob_tj = g_tc_co_origins.len;
+            let saved_rt_tj = g_tc_replay_tracking;
+            g_tc_replay_tracking = true;
+            var rv_tj = if sp.rets_len == 0 { tc_val_void() } else { tc_val_of(g_tc_type_ids[sp.rets_off as i64]) };
+            tc_replay_callee_effects(nid, jsp, args.arg_base, 1, 0, rv_tj);
+            g_tc_replay_tracking = saved_rt_tj;
+            let co_ol_tj = g_tc_co_origins.len - co_ob_tj;
+            tc_apply_callee_shrinks(nid, jsp, args.arg_base, args.node_base, 1, ast_str(fname), co_sb_tj, co_ob_tj, co_ol_tj);
+            tc_apply_callee_grows(nid, jsp, args.arg_base, 1, ast_str(fname));
+            tc_apply_callee_rebinds(jsp);
+            if g_tc_co_origins.len > co_ob_tj { g_tc_co_origins.pop_n(g_tc_co_origins.len - co_ob_tj); }
+            tc_release_call_args(args);
+            if sp.rets_len == 0 { tc_set_node_ty(nid, g_tc_prim_void); return true, tc_val_void(); }
+            tc_set_node_ty(nid, rv_tj.type_id);
+            return true, rv_tj;
+        }
+    }
+    return false, tc_val_void();
+}
+
+// Case-function tag dispatch (§8.2). Borrow the argument and candidate
+// slices. The caller releases both on a handled result (including errors),
+// or keeps them for builtin and conversion fallback on a miss.
+recursive fn tc_try_tag_dispatch(nid: u32, nm: const u8[:], cbase: i64, full_base: i64, full_cnt: i64,
+                                 call_entry_reach: bool, fnval_cands_only: bool) -> bool, TcVal {
+    let n = g_ast_nodes[nid as i64];
+    let cd = g_ast_calls[n.b as i64];
+    let bbase = g_tc_extra_bnds.len;
+    let ambase = g_tc_argmap.len;
+    var disp_pos:         i64 = -1;
+    var disp_matches_cnt: i32 = 0;
+    var ai:               i64 = 0;
+    while ai < full_cnt {
+        let av_dec = tc_decay_ref(g_tc_arg_vals[full_base + ai]);
+        if g_ast_types[av_dec.type_id as i64].kind == TY_ENUM {
+            let cand_en_tid = av_dec.type_id;
+            let cand_ei = tc_get_enum_inst(cand_en_tid);
+            if cand_ei != NO_ID && !tc_stopped() {
+                let cand_en = g_ast_enums[g_ast_types[cand_en_tid as i64].sub as i64];
+                var pos_ok = cand_en.vars_len > 0;
+                let saved_orig = g_tc_arg_vals[full_base + ai];
+                var pvi: u32 = 0;
+                while pvi < cand_en.vars_len && pos_ok && !tc_stopped() {
+                    let pvdecl = g_ast_variants[(cand_en.vars_off + pvi) as i64];
+                    let pvty = tc_new_type(AstType {
+                        kind:        TY_VARIANT,
+                        fileidx:     n.fileidx as i16,
+                        line:        n.line,
+                        col:         n.col,
+                        sub:         cand_en_tid,
+                        variant_idx: pvi,
+                        name:        pvdecl.name,
+                    });
+                    var pvval = av_dec;
+                    pvval.type_id = pvty;
+                    g_tc_arg_vals[full_base + ai] = pvval;
+                    var found_v = false;
+                    var pcj = cbase;
+                    while pcj < g_tc_cands.len {
+                        let pcfid = g_tc_cands[pcj];
+                        let pok0, _, _ = tc_try_match_fn(pcfid, nid, full_base, full_cnt, bbase, ambase);
+                        if pok0 && !tc_stopped() {
+                            let pcf = g_ast_fns[pcfid as i64];
+                            var pdp: i64 = if cd.argnames_len > 0 { -1 } else { ai };
+                            if cd.argnames_len > 0 {
+                                var pp: i64 = 0;
+                                while pp < pcf.params_len {
+                                    if g_tc_argmap[ambase + pp] == ai { pdp = pp; break; }
+                                    pp += 1;
+                                }
+                            }
+                            if pdp >= 0 && pdp < pcf.params_len {
+                                let raw_p = g_ast_params[pcf.params_off + pdp].type_id;
+                                if raw_p != NO_ID {
+                                    let s_on_p = g_tc_extra_on;
+                                    let s_bs_p = g_tc_extra_base;
+                                    let s_bo_p = g_tc_bindonly;
+                                    g_tc_extra_base = bbase; g_tc_extra_on = true; g_tc_bindonly = false;
+                                    let pdpt = tc_subst_fn_type(pcfid, raw_p);
+                                    g_tc_extra_on = s_on_p; g_tc_extra_base = s_bs_p; g_tc_bindonly = s_bo_p;
+                                    let pdin = if pdpt != NO_ID && g_ast_types[pdpt as i64].kind == TY_REF { g_ast_types[pdpt as i64].sub } else { pdpt };
+                                    if pdin != NO_ID && g_ast_types[pdin as i64].kind == TY_VARIANT { found_v = true; }
+                                }
+                            }
+                        }
+                        if g_tc_extra_bnds.len > bbase { g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - bbase); }
+                        if g_tc_argmap.len > ambase { g_tc_argmap.pop_n(g_tc_argmap.len - ambase); }
+                        if tc_stopped() || found_v { break; }
+                        pcj += 1;
+                    }
+                    if !found_v { pos_ok = false; }
+                    pvi += 1;
+                }
+                g_tc_arg_vals[full_base + ai] = saved_orig;
+                if pos_ok {
+                    disp_matches_cnt += 1;
+                    if disp_matches_cnt > 1 {
+                        g_tc_msg.clear();
+                        g_tc_msg.append("call to ");
+                        g_tc_msg.append(nm);
+                        g_tc_msg.append(" could dispatch on more than one argument (v1 allows a single dispatch position)");
+                        tc_error_node(nid, g_tc_msg[..]);
+                        return true, tc_val_void();
+                    }
+                    disp_pos = ai;
+                }
+            }
+        }
+        ai += 1;
+    }
+    if disp_pos >= 0 {
+        let orig_arg = g_tc_arg_vals[full_base + disp_pos];
+        let orig_dec = tc_decay_ref(orig_arg);
+        let en_tid = orig_dec.type_id;
+        let ei = tc_get_enum_inst(en_tid);
+        if ei != NO_ID && !tc_stopped() {
+            let en_id = g_ast_types[en_tid as i64].sub;
+            let en_decl = g_ast_enums[en_id as i64];
+            var all_ok = en_decl.vars_len > 0;
+            var ret_ty = NO_ID;
+            var ret_len: u32 = 0;
+            var ret_off: u32 = 0;
+            var any_returns = false;
+            let dsp_off = g_tc_spec_ids.len as u32;
+            var di_res: u32 = 0;
+            while di_res < en_decl.vars_len { g_tc_spec_ids.push(NO_ID); di_res += 1; }
+            var vi: u32 = 0;
+            while vi < en_decl.vars_len && all_ok && !tc_stopped() {
+                let vdecl = g_ast_variants[(en_decl.vars_off + vi) as i64];
+                let vty = tc_new_type(AstType {
+                    kind:        TY_VARIANT,
+                    fileidx:     n.fileidx as i16,
+                    line:        n.line,
+                    col:         n.col,
+                    sub:         en_tid,
+                    variant_idx: vi,
+                    name:        vdecl.name,
+                });
+                var vval = orig_dec;
+                vval.type_id = vty;
+                g_tc_arg_vals[full_base + disp_pos] = vval;
+
+                var vbest = NO_ID;
+                var vscore: i32 = -1;
+                var vnw:    i64 = full_cnt;
+                var cj = cbase;
+                while cj < g_tc_cands.len {
+                    let cfid = g_tc_cands[cj];
+                    let ok0, sc, nw = tc_try_match_fn(cfid, nid, full_base, full_cnt, bbase, ambase);
+                    var ok = ok0;
+                    if ok && !tc_stopped() {
+                        // A dispatch case must take the variant (or ref to it), not widen back to the whole ADT (§8.2).
+                        let cf_d = g_ast_fns[cfid as i64];
+                        var dp_idx: i64 = -1;
+                        if cd.argnames_len > 0 {
+                            var dp_p: i64 = 0;
+                            while dp_p < cf_d.params_len {
+                                if g_tc_argmap[ambase + dp_p] == disp_pos { dp_idx = dp_p; break; }
+                                dp_p += 1;
+                            }
+                        } else {
+                            dp_idx = disp_pos;
+                        }
+                        if dp_idx < 0 || dp_idx >= cf_d.params_len {
+                            ok = false;
+                        } else {
+                            let raw_dpt = g_ast_params[cf_d.params_off + dp_idx].type_id;
+                            if raw_dpt == NO_ID {
+                                ok = false;
+                            } else {
+                                let s_on_dp = g_tc_extra_on;
+                                let s_bs_dp = g_tc_extra_base;
+                                let s_bo_dp = g_tc_bindonly;
+                                g_tc_extra_base = bbase;
+                                g_tc_extra_on = true;
+                                g_tc_bindonly = false;
+                                let dpt = tc_subst_fn_type(cfid, raw_dpt);
+                                g_tc_extra_on = s_on_dp;
+                                g_tc_extra_base = s_bs_dp;
+                                g_tc_bindonly = s_bo_dp;
+                                let dpt_in = if dpt != NO_ID && g_ast_types[dpt as i64].kind == TY_REF {
+                                    g_ast_types[dpt as i64].sub
+                                } else {
+                                    dpt
+                                };
+                                if dpt_in == NO_ID || g_ast_types[dpt_in as i64].kind != TY_VARIANT {
+                                    ok = false;
+                                }
+                            }
+                        }
+                    }
+                    if g_tc_extra_bnds.len > bbase { g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - bbase); }
+                    if g_tc_argmap.len > ambase { g_tc_argmap.pop_n(g_tc_argmap.len - ambase); }
+                    if tc_stopped() { break; }
+                    if ok && sc > vscore {
+                        vscore = sc;
+                        vbest = cfid;
+                        vnw = nw;
+                    }
+                    cj += 1;
+                }
+                if vbest == NO_ID || tc_stopped() {
+                    all_ok = false;
+                    break;
+                }
+                if (g_ast_fns[vbest as i64].flags & FNF_THREAD) != 0 {
+                    g_tc_msg.clear();
+                    g_tc_msg.append("thread_fn ");
+                    g_tc_msg.append(ast_str(g_ast_fns[vbest as i64].name));
+                    g_tc_msg.append(" is spawned with thread_spawn, not called");
+                    tc_error_node(nid, g_tc_msg[..]);
+                    all_ok = false;
+                    break;
+                }
+                if vnw < g_ast_fns[vbest as i64].params_len {
+                    g_tc_msg.clear();
+                    g_tc_msg.append("call to ");
+                    g_tc_msg.append(nm);
+                    g_tc_msg.append(" dispatches on a variant only with every argument written (§8.2)");
+                    tc_error_node(nid, g_tc_msg[..]);
+                    all_ok = false;
+                    break;
+                }
+                let _, _, _ = tc_try_match_fn(vbest, nid, full_base, full_cnt, bbase, ambase);
+                if g_tc_argmap.len > ambase { g_tc_argmap.pop_n(g_tc_argmap.len - ambase); }
+                let vsp = tc_get_or_create_spec(vbest, full_base, full_cnt, vnw, bbase, nid);
+                if g_tc_extra_bnds.len > bbase { g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - bbase); }
+                if tc_stopped() || vsp == NO_ID { all_ok = false; break; }
+                let sp = g_tc_specs[vsp as i64];
+                if (disp_pos as u32) < sp.argtypes_len {
+                    let dpty = g_tc_type_ids[(sp.argtypes_off + (disp_pos as u32)) as i64];
+                    if g_ast_types[dpty as i64].kind == TY_REF {
+                        if (g_ast_types[en_tid as i64].flags & TYF_VARMODE) == 0 {
+                            g_tc_msg.clear();
+                            g_tc_msg.append("cannot pass the payload of fixed-mode ");
+                            g_tc_msg.append(ast_str(en_decl.name));
+                            g_tc_msg.append(" by reference to a case of ");
+                            g_tc_msg.append(nm);
+                            g_tc_msg.append(" (§3.5); take it by value: ");
+                            tc_append_type_str(g_tc_msg, vty);
+                            tc_error_node(nid, g_tc_msg[..]);
+                            all_ok = false;
+                            break;
+                        }
+                    } else if tc_has_rel_ref(vty, false) {
+                        g_tc_msg.clear();
+                        g_tc_msg.append("cannot copy the payload of ");
+                        g_tc_msg.append(ast_str(vdecl.name));
+                        g_tc_msg.append(", which contains self-relative references, into a case of ");
+                        g_tc_msg.append(nm);
+                        g_tc_msg.append(" taking it by value (§3.9); take it by reference: ");
+                        tc_append_type_str(g_tc_msg, vty);
+                        g_tc_msg.push('&');
+                        tc_error_node(nid, g_tc_msg[..]);
+                        all_ok = false;
+                        break;
+                    }
+                    if !tc_is_ref_or_slice(dpty) && orig_arg.implicit_copy != NO_ID {
+                        tc_implicit_copy_error(orig_arg.implicit_copy);
+                        all_ok = false;
+                        break;
+                    }
+                }
+                let co_sb_d = g_tc_stores.len as u32;
+                let co_ob_d = g_tc_co_origins.len;
+                tc_apply_callee_shrinks(nid, vsp, full_base, full_base, vnw, nm, co_sb_d, co_ob_d, 0);
+                tc_apply_callee_grows(nid, vsp, full_base, vnw, nm);
+                tc_check_callee_relative(nid, vsp, full_base, vnw);
+                if tc_stopped() { all_ok = false; break; }
+                g_tc_spec_ids[(dsp_off + vi) as i64] = vsp;
+                if (sp.flags & SPF_NEVER_RETURNS) == 0 { any_returns = true; }
+                if vi == 0 {
+                    ret_off = sp.rets_off;
+                    ret_len = sp.rets_len;
+                    if sp.rets_len > 0 { ret_ty = g_tc_type_ids[sp.rets_off as i64]; }
+                } else {
+                    let sp0_d = g_tc_specs[g_tc_spec_ids[dsp_off as i64] as i64];
+                    if sp.rets_len != sp0_d.rets_len {
+                        g_tc_msg.clear();
+                        g_tc_msg.append("case functions of ");
+                        g_tc_msg.append(nm);
+                        g_tc_msg.append(" disagree on return counts");
+                        tc_error_node(nid, g_tc_msg[..]);
+                        all_ok = false;
+                        break;
+                    }
+                    var rk_d: u32 = 0;
+                    while rk_d < sp.rets_len {
+                        let rt_vi = g_tc_type_ids[(sp.rets_off + rk_d) as i64];
+                        let rt_0 = g_tc_type_ids[(sp0_d.rets_off + rk_d) as i64];
+                        if !tc_type_eq(rt_vi, rt_0) {
+                            g_tc_msg.clear();
+                            g_tc_msg.append("case functions of ");
+                            g_tc_msg.append(nm);
+                            g_tc_msg.append(" disagree on return types: ");
+                            tc_append_type_str(g_tc_msg, rt_vi);
+                            g_tc_msg.append(" vs ");
+                            tc_append_type_str(g_tc_msg, rt_0);
+                            tc_error_node(nid, g_tc_msg[..]);
+                            all_ok = false;
+                            break;
+                        }
+                        rk_d += 1;
+                    }
+                    if !all_ok { break; }
+                    var pk_d: u32 = 0;
+                    while pk_d < sp.argtypes_len && pk_d < sp0_d.argtypes_len {
+                        if pk_d != disp_pos {
+                            let pt_vi = g_tc_type_ids[(sp.argtypes_off + pk_d) as i64];
+                            let pt_0 = g_tc_type_ids[(sp0_d.argtypes_off + pk_d) as i64];
+                            if !tc_type_eq(pt_vi, pt_0) {
+                                g_tc_msg.clear();
+                                g_tc_msg.append("case functions of ");
+                                g_tc_msg.append(nm);
+                                g_tc_msg.append(" disagree on non-dispatch parameter types");
+                                tc_error_node(nid, g_tc_msg[..]);
+                                all_ok = false;
+                                break;
+                            }
+                        }
+                        pk_d += 1;
+                    }
+                    if !all_ok { break; }
+                }
+                vi += 1;
+            }
+            g_tc_arg_vals[full_base + disp_pos] = orig_arg;
+            if all_ok && !tc_stopped() {
+                if tc_class_of(en_tid) == SC_RESIZABLE {
+                    tc_error_node(nid, "dispatching a resizable ADT payload is not supported by the C backend yet; match its tag without a payload binder, or use a standalone resizable struct");
+                    return true, tc_val_void();
+                }
+                let dsp_len = en_decl.vars_len;
+                tc_judge_call_casts_dispatch(nid, cbase, disp_pos, en_tid, dsp_off, dsp_len, full_base, full_cnt);
+                // §7.8: case taking a non-fixed-size variant by value holds a copy across cycle calls
+                let cur_sp_d = tc_cur_spec();
+                if cur_sp_d != NO_ID && (g_tc_specs[cur_sp_d as i64].flags & SPF_INCYCLE) != 0 {
+                    let cur_ch = tc_cycle_head(cur_sp_d);
+                    var into_sp = NO_ID;
+                    var ci_cy: u32 = 0;
+                    while ci_cy < dsp_len {
+                        let vsp_c = g_tc_spec_ids[(dsp_off + ci_cy) as i64];
+                        if (g_tc_specs[vsp_c as i64].flags & SPF_INCYCLE) != 0 &&
+                           tc_cycle_head(vsp_c) == cur_ch {
+                            into_sp = vsp_c;
+                            break;
+                        }
+                        ci_cy += 1;
+                    }
+                    if into_sp != NO_ID {
+                        var ci_v: u32 = 0;
+                        while ci_v < dsp_len {
+                            let vsp_v = g_tc_spec_ids[(dsp_off + ci_v) as i64];
+                            let sp_v = g_tc_specs[vsp_v as i64];
+                            if (disp_pos as u32) < sp_v.argtypes_len {
+                                let dp_v = g_tc_type_ids[(sp_v.argtypes_off + (disp_pos as u32)) as i64];
+                                if g_ast_types[dp_v as i64].kind != TY_REF && tc_needs_cycle_stack(dp_v) {
+                                    let sp_vf = g_ast_fns[sp_v.fn_id as i64];
+                                    g_tc_msg.clear();
+                                    g_tc_msg.append(tc_frame_fn_name(g_tc_frames.len - 1));
+                                    g_tc_msg.append(" calls into its recursive cycle through ");
+                                    g_tc_msg.append(ast_str(g_ast_fns[g_tc_specs[into_sp as i64].fn_id as i64].name));
+                                    g_tc_msg.append(" while case parameter ");
+                                    if (disp_pos as u32) < sp_vf.params_len {
+                                        g_tc_msg.append(ast_str(g_ast_params[(sp_vf.params_off + (disp_pos as u32)) as i64].name));
+                                    }
+                                    g_tc_msg.append(" holds a by-value copy of non-fixed-size ");
+                                    tc_append_type_str(g_tc_msg, dp_v);
+                                    g_tc_msg.append(" (§7.8): take it by reference: ");
+                                    tc_append_type_str(g_tc_msg, dp_v);
+                                    g_tc_msg.push('&');
+                                    tc_error_node(nid, g_tc_msg[..]);
+                                    return true, tc_val_void();
+                                }
+                            }
+                            ci_v += 1;
+                        }
+                    }
+                }
+                // Phase 2: adapt non-dispatch arguments to the shared parameter types (§8.2).
+                tc_ref_copy_warnings(orig_arg);
+                if dsp_len > 0 {
+                    let sp0 = g_tc_specs[g_tc_spec_ids[dsp_off as i64] as i64];
+                    var ai_d: i64 = 0;
+                    while ai_d < full_cnt && ai_d < sp0.argtypes_len && !tc_stopped() {
+                        if ai_d != disp_pos {
+                            let an_d = g_tc_arg_nodes[full_base + ai_d];
+                            if an_d != NO_ID {
+                                let pty_d = g_tc_type_ids[sp0.argtypes_off + ai_d];
+                                let av_d = g_tc_arg_vals[full_base + ai_d];
+                                let byref_d = (av_d.flags & VALF_STORAGE_BRANCHES) != 0 &&
+                                              g_ast_types[pty_d as i64].kind == TY_REF &&
+                                              !tc_is_rel_ref(pty_d);
+                                if !byref_d { tc_ref_copy_warnings(av_d); }
+                                else {
+                                    let post_r_d = g_tc_reachable;
+                                    g_tc_reachable = call_entry_reach;
+                                    tc_dest_push(TcDest {});
+                                    let nv_d = tc_check_expr(an_d, pty_d);
+                                    tc_dest_pop();
+                                    g_tc_reachable = post_r_d;
+                                    if !tc_stopped() { g_tc_arg_vals[full_base + ai_d] = nv_d; }
+                                }
+                                if !tc_stopped() {
+                                    let saved_ca_d = g_tc_in_call_adapt;
+                                    g_tc_in_call_adapt = true;
+                                    let _ = tc_adapt_val(an_d, g_tc_arg_vals[full_base + ai_d], pty_d);
+                                    g_tc_in_call_adapt = saved_ca_d;
+                                }
+                            }
+                        }
+                        ai_d += 1;
+                    }
+                    if !fnval_cands_only && !tc_stopped() {
+                        var di_w: u32 = 0;
+                        while di_w < dsp_len {
+                            tc_warn_deprecated_fn(nid, g_tc_specs[g_tc_spec_ids[(dsp_off + di_w) as i64] as i64].fn_id);
+                            di_w += 1;
+                        }
+                    }
+                }
+                if tc_stopped() {
+                    return true, tc_val_void();
+                }
+                g_tc_last_call_vals.clear();
+                var rvi_d: u32 = 0;
+                while rvi_d < ret_len {
+                    let rti_d = g_tc_type_ids[(ret_off + rvi_d) as i64];
+                    var v_d = tc_val_of(rti_d);
+                    if tc_is_ref_or_slice(rti_d) && (g_ast_types[rti_d as i64].flags & TYF_CONST) == 0 {
+                        v_d.prov.flags = PRVF_WRITABLE;
+                    }
+                    g_tc_last_call_vals.push(v_d);
+                    rvi_d += 1;
+                }
+                var rv_reached: u64 = 0;
+                var di_r:       u32 = 0;
+                while di_r < dsp_len && !tc_stopped() {
+                    let vsp = g_tc_spec_ids[(dsp_off + di_r) as i64];
+                    let sp_r = g_tc_specs[vsp as i64];
+                    let cur_vnw = if full_cnt < sp_r.params_len { full_cnt } else { sp_r.params_len };
+                    var rpos_d: u32 = 0;
+                    let npos_d = if ret_len > 0 { ret_len } else { 1 };
+                    while rpos_d < npos_d && !tc_stopped() {
+                        let rti_d = if ret_len > 0 { g_tc_type_ids[(ret_off + rpos_d) as i64] } else { NO_ID };
+                        var arm_rv = if rti_d != NO_ID { tc_val_of(rti_d) } else { tc_val_void() };
+                        if rti_d != NO_ID && tc_is_ref_or_slice(rti_d) && (g_ast_types[rti_d as i64].flags & TYF_CONST) == 0 {
+                            arm_rv.prov.flags = PRVF_WRITABLE;
+                        }
+                        tc_replay_callee_effects(nid, vsp, full_base, cur_vnw, rpos_d, arm_rv);
+                        if tc_stopped() { break; }
+                        if ret_len > 0 && rpos_d < 64 {
+                            let arm_reaches = (sp_r.flags & SPF_INPROGRESS) != 0 ||
+                                              (rpos_d < sp_r.retroots_len && (g_tc_ret_roots[(sp_r.retroots_off + rpos_d) as i64].flags & RRF_SET) != 0);
+                            let bit = (1 as u64) << rpos_d;
+                            if (rv_reached & bit) == 0 {
+                                if arm_reaches {
+                                    g_tc_last_call_vals[rpos_d as i64] = arm_rv;
+                                    rv_reached = rv_reached | bit;
+                                }
+                            } else if arm_reaches {
+                                g_tc_last_call_vals[rpos_d as i64].prov = tc_merge_prov(g_tc_last_call_vals[rpos_d as i64].prov, arm_rv.prov);
+                                if (g_tc_last_call_vals[rpos_d as i64].flags & VALF_HOLDER_SET) != 0 && (arm_rv.flags & VALF_HOLDER_SET) != 0 {
+                                    let _ = tc_roots_add(g_tc_last_call_vals[rpos_d as i64].holder_roots, arm_rv.holder_roots);
+                                }
+                            }
+                        }
+                        rpos_d += 1;
+                    }
+                    di_r += 1;
+                }
+                if tc_stopped() {
+                    g_tc_last_call_vals.clear();
+                    return true, tc_val_void();
+                }
+                tc_record_call_info(nid, TcCallInfo {
+                    rettypes_off: ret_off,
+                    rettypes_len: ret_len,
+                    dispatch_off: dsp_off,
+                    dispatch_len: dsp_len,
+                    dispatch_arg: disp_pos as i32,
+                    flags:        CF_DISPATCH,
+                });
+                if !any_returns { g_tc_reachable = false; }
+                g_tc_last_call_rets_off = ret_off;
+                g_tc_last_call_rets_len = ret_len;
+                if ret_ty == NO_ID {
+                    tc_set_node_ty(nid, g_tc_prim_void);
+                    return true, tc_val_void();
+                }
+                tc_set_node_ty(nid, ret_ty);
+                return true, g_tc_last_call_vals[0];
+            }
+        }
+    }
+    return false, tc_val_void();
+}
+
 recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallData, callee: AstNode,
                              call_entry_reach: bool, plan: TcCallPlan&) -> TcVal {
     if cd.task_await == TAW_YIELD {
@@ -13728,566 +14860,17 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
         }
     }
 
-    // 1b. `task_scope(task...) { scope => ... }` and task scope controller methods
-    // (must run BEFORE task member calls because `scope` holds slot-0's task type).
-    if !has_recv && ast_span_eq_str(fname, "task_scope") && cd.trailing == NO_ID {
-        g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-        g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-        tc_error_node(nid, "task_scope takes tasks and a block");
-        return tc_val_void();
+    // 1b. Scope controllers hold slot zero's task type, so their methods
+    // must take precedence over join/cancel on the task itself.
+    let scratch = TcCallScratch { arg_base: arg_base, node_base: node_base, arg_cnt: arg_cnt };
+    if !has_recv && ast_span_eq_str(fname, "task_scope") {
+        return tc_check_task_scope(nid, n, cd, scratch);
     }
-    if !has_recv && ast_span_eq_str(fname, "task_scope") && cd.trailing != NO_ID {
-        var tchk: i64 = 0;
-        while tchk < arg_cnt {
-            let tcv_ty = tc_decay_ref(g_tc_arg_vals[arg_base + tchk]).type_id;
-            let is_tk_arg = tcv_ty != NO_ID && (tc_is_erased_task_type(tcv_ty) ||
-                            (g_ast_types[tcv_ty as i64].kind == TY_STRUCT && g_ast_structs[g_ast_types[tcv_ty as i64].sub as i64].task_join != NO_ID));
-            if !is_tk_arg {
-                let bad_tan = g_tc_arg_nodes[node_base + tchk];
-                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                tc_error_node(bad_tan, "task_scope requires an owned task constructed by an async fn");
-                return tc_val_void();
-            }
-            tchk += 1;
-        }
-        let fv_node = cd.trailing;
-        let fv = g_ast_funvals[g_ast_nodes[fv_node as i64].b as i64];
-        let _ = tc_push_scope(SK_PLAIN, nid);
-        let task_ty = if arg_cnt > 0 { g_tc_arg_vals[arg_base].type_id } else { g_tc_prim_void };
-        // Remember task arg types and check borrowed/resize task inputs
-        let toff = g_tc_type_ids.len as u32;
-        let sr_off = g_tc_scope_res_runs.len as u32;
-        let sl_off = g_tc_scope_loan_runs.len as u32;
-        var ti: i64 = 0;
-        while ti < arg_cnt && !tc_stopped() {
-            let tan = g_tc_arg_nodes[node_base + ti];
-            tc_mark_task_consumed(tan);
-            let roff_i, rlen_i, loff_i, llen_i = tc_check_task_borrow_use(nid, tan, 2);
-            g_tc_scope_res_runs.push(TcScopeResizeRun { off: roff_i, len: rlen_i });
-            g_tc_scope_loan_runs.push(TcIdRun { off: loff_i, len: llen_i });
-            g_tc_type_ids.push(g_tc_arg_vals[arg_base + ti].type_id);
-            ti += 1;
-        }
-        let sr_len = (g_tc_scope_res_runs.len as u32) - sr_off;
-        let sl_len = (g_tc_scope_loan_runs.len as u32) - sl_off;
-        // Check peer aliasing between a scoped task's mutable array owner and any sibling task's inputs
-        ti = 0;
-        while ti < arg_cnt && !tc_stopped() {
-            let run_i = g_tc_scope_res_runs[sr_off + ti];
-            var oi_s: u32 = 0;
-            while oi_s < run_i.len && !tc_stopped() {
-                let own_i = g_tc_task_res_owners[(run_i.off + oi_s) as i64];
-                var tj: i64 = 0;
-                while tj < arg_cnt && !tc_stopped() {
-                    if tj != ti {
-                        let peer_n = g_tc_arg_nodes[node_base + tj];
-                        if peer_n != NO_ID && g_ast_nodes[peer_n as i64].kind == NK_CALL &&
-                           (g_tc_nflags[peer_n as i64] & TCNF_HAS_CINFO) != 0 {
-                            let pci = g_tc_calls[g_tc_naux[peer_n as i64] as i64];
-                            var pk: u32 = 0;
-                            while pk < pci.task_args_len && !tc_stopped() {
-                                let ptar = g_tc_task_arg_roots[(pci.task_args_off + pk) as i64];
-                                if tc_task_resize_overlaps(own_i, ptar.roots) {
-                                    tc_error_node(ptar.arg_node, "another scoped task may alias the mutable array");
-                                    break;
-                                }
-                                pk += 1;
-                            }
-                        }
-                    }
-                    tj += 1;
-                }
-                oi_s += 1;
-            }
-            ti += 1;
-        }
-        // Reserve contiguous slots in g_tc_spec_ids up front so nested callee checks
-        // inside tc_resolve_task_join_spec_val cannot interleave entries.
-        let st_off = g_tc_spec_ids.len as u32;
-        ti = 0;
-        while ti < arg_cnt {
-            g_tc_spec_ids.push(NO_ID);
-            ti += 1;
-        }
-        let st_len = arg_cnt as u32;
-        ti = 0;
-        while ti < arg_cnt && !tc_stopped() {
-            let td = tc_decay_ref(g_tc_arg_vals[arg_base + ti]);
-            let tt = td.type_id;
-            if g_ast_types[tt as i64].kind == TY_STRUCT && g_ast_structs[g_ast_types[tt as i64].sub as i64].task_join != NO_ID {
-                g_tc_spec_ids[(st_off + (ti as u32)) as i64] = tc_resolve_task_join_spec_val(td, g_tc_arg_nodes[node_base + ti]);
-            } else if tc_is_erased_task_type(tt) {
-                g_tc_spec_ids[(st_off + (ti as u32)) as i64] = tc_erased_task_join_spec(tt, g_tc_arg_nodes[node_base + ti]);
-            }
-            ti += 1;
-        }
-        let sname = if fv.params_len > 0 { g_ast_params[fv.params_off as i64].name } else { ast_text_add("it") };
-        let svid = tc_declare_var(sname, task_ty, n.fileidx, n.line, n.col, false, RU_NONE, false);
-        g_tc_vars[svid as i64].task_scope = nid;
-        // Record TcCallInfo BEFORE checking fv.body so scope.step()/join() and rebuild checks can inspect tasks!
-        tc_record_call_info(nid, TcCallInfo {
-            fv_body:         fv.body,
-            scope_tasks_off: st_off,
-            scope_tasks_len: st_len,
-            scope_types_off: toff,
-            scope_res_off:   sr_off,
-            scope_res_len:   sr_len,
-            scope_loans_off: sl_off,
-            scope_loans_len: sl_len,
-            scope_ctrl:      svid,
-            flags:           CF_TASK_SCOPE,
-        });
-        let body_v = if !tc_stopped() { tc_check_expr(fv.body, NO_ID) } else { tc_val_void() };
-        if !tc_stopped() {
-            var eti: u32 = 0;
-            while eti < st_len && !tc_stopped() {
-                let tsp_ex = g_tc_spec_ids[(st_off + eti) as i64];
-                if tsp_ex != NO_ID && tsp_ex < (g_tc_specs.len as u32) && g_tc_specs[tsp_ex as i64].argtypes_len > 0 {
-                    let p_ab = g_tc_arg_vals.len;
-                    let p_nb = g_tc_arg_nodes.len;
-                    g_tc_arg_vals.push(tc_val_of(g_tc_type_ids[g_tc_specs[tsp_ex as i64].argtypes_off as i64]));
-                    g_tc_arg_nodes.push(nid);
-                    let co_sb_s = g_tc_stores.len as u32;
-                    let co_ob_s = g_tc_co_origins.len;
-                    tc_apply_callee_shrinks(nid, tsp_ex, p_ab, p_nb, 1, "task scope", co_sb_s, co_ob_s, 0);
-                    tc_apply_callee_grows(nid, tsp_ex, p_ab, 1, "task scope");
-                    tc_apply_callee_rebinds(tsp_ex);
-                    g_tc_arg_vals.pop();
-                    g_tc_arg_nodes.pop();
-                }
-                eti += 1;
-            }
-            var dti_ex: i64 = 0;
-            while dti_ex < g_tc_scope_dyn_tasks.len && !tc_stopped() {
-                if g_tc_scope_dyn_tasks[dti_ex].scope_nid == nid {
-                    let tsp_ex = g_tc_scope_dyn_tasks[dti_ex].spec_id;
-                    if tsp_ex != NO_ID && tsp_ex < (g_tc_specs.len as u32) && g_tc_specs[tsp_ex as i64].argtypes_len > 0 {
-                        let p_ab = g_tc_arg_vals.len;
-                        let p_nb = g_tc_arg_nodes.len;
-                        g_tc_arg_vals.push(tc_val_of(g_tc_type_ids[g_tc_specs[tsp_ex as i64].argtypes_off as i64]));
-                        g_tc_arg_nodes.push(nid);
-                        let co_sb_s = g_tc_stores.len as u32;
-                        let co_ob_s = g_tc_co_origins.len;
-                        tc_apply_callee_shrinks(nid, tsp_ex, p_ab, p_nb, 1, "task scope", co_sb_s, co_ob_s, 0);
-                        tc_apply_callee_grows(nid, tsp_ex, p_ab, 1, "task scope");
-                        tc_apply_callee_rebinds(tsp_ex);
-                        g_tc_arg_vals.pop();
-                        g_tc_arg_nodes.pop();
-                    }
-                }
-                dti_ex += 1;
-            }
-        }
-        if g_tc_kills.len > g_tc_kills_base { g_tc_kills.pop_n(g_tc_kills.len - g_tc_kills_base); }
-        tc_pop_scope();
-        g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-        g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-        g_tc_has_ownership = true;
-        tc_set_node_ty(nid, body_v.type_id);
-        return body_v;
-    }
-    if has_recv && recv_node != NO_ID && g_ast_nodes[recv_node as i64].kind == NK_IDENT {
-        let rvid = g_tc_nsym[recv_node as i64];
-        if rvid != NO_ID && g_tc_vars[rvid as i64].task_scope != NO_ID {
-            let scope_nid = g_tc_vars[rvid as i64].task_scope;
-            var task_idx: i64 = 0;
-            if arg_cnt >= 1 && g_tc_arg_vals[arg_base].ck == CK_INT {
-                task_idx = g_tc_arg_vals[arg_base].ival;
-            }
-            let is_fin = ast_span_eq_str(fname, "finished") || ast_span_eq_str(fname, "is_done");
-            let is_step = ast_span_eq_str(fname, "step") || ast_span_eq_str(fname, "wait") ||
-                          ast_span_eq_str(fname, "wait_for") || ast_span_eq_str(fname, "poll");
-            let is_cancel = ast_span_eq_str(fname, "cancel");
-            let is_join = ast_span_eq_str(fname, "join");
-            let is_spawn = ast_span_eq_str(fname, "spawn");
-            let is_active = ast_span_eq_str(fname, "active");
-            let is_join_all = ast_span_eq_str(fname, "join_all");
-            if (is_step || is_cancel || is_join || is_spawn || is_join_all) && (g_tc_nflags[scope_nid as i64] & TCNF_HAS_CINFO) != 0 {
-                let sci_op = g_tc_calls[g_tc_naux[scope_nid as i64] as i64];
-                var sti_op: u32 = 0;
-                while sti_op < sci_op.scope_tasks_len && !tc_stopped() {
-                    let tsp_op = g_tc_spec_ids[(sci_op.scope_tasks_off + sti_op) as i64];
-                    if tsp_op != NO_ID && tsp_op < (g_tc_specs.len as u32) && g_tc_specs[tsp_op as i64].argtypes_len > 0 {
-                        let p_ab = g_tc_arg_vals.len;
-                        let p_nb = g_tc_arg_nodes.len;
-                        g_tc_arg_vals.push(tc_val_of(g_tc_type_ids[g_tc_specs[tsp_op as i64].argtypes_off as i64]));
-                        g_tc_arg_nodes.push(recv_node);
-                        let co_sb_s = g_tc_stores.len as u32;
-                        let co_ob_s = g_tc_co_origins.len;
-                        tc_apply_callee_shrinks(nid, tsp_op, p_ab, p_nb, 1, "task scope", co_sb_s, co_ob_s, 0);
-                        tc_apply_callee_grows(nid, tsp_op, p_ab, 1, "task scope");
-                        tc_apply_callee_rebinds(tsp_op);
-                        g_tc_arg_vals.pop();
-                        g_tc_arg_nodes.pop();
-                    }
-                    sti_op += 1;
-                }
-                var dti_op: i64 = 0;
-                while dti_op < g_tc_scope_dyn_tasks.len && !tc_stopped() {
-                    if g_tc_scope_dyn_tasks[dti_op].scope_nid == scope_nid {
-                        let tsp_op = g_tc_scope_dyn_tasks[dti_op].spec_id;
-                        if tsp_op != NO_ID && tsp_op < (g_tc_specs.len as u32) && g_tc_specs[tsp_op as i64].argtypes_len > 0 {
-                            let p_ab = g_tc_arg_vals.len;
-                            let p_nb = g_tc_arg_nodes.len;
-                            g_tc_arg_vals.push(tc_val_of(g_tc_type_ids[g_tc_specs[tsp_op as i64].argtypes_off as i64]));
-                            g_tc_arg_nodes.push(recv_node);
-                            let co_sb_s = g_tc_stores.len as u32;
-                            let co_ob_s = g_tc_co_origins.len;
-                            tc_apply_callee_shrinks(nid, tsp_op, p_ab, p_nb, 1, "task scope", co_sb_s, co_ob_s, 0);
-                            tc_apply_callee_grows(nid, tsp_op, p_ab, 1, "task scope");
-                            tc_apply_callee_rebinds(tsp_op);
-                            g_tc_arg_vals.pop();
-                            g_tc_arg_nodes.pop();
-                        }
-                    }
-                    dti_op += 1;
-                }
-                if g_tc_kills.len > g_tc_kills_base { g_tc_kills.pop_n(g_tc_kills.len - g_tc_kills_base); }
-            }
-            if !is_step && !is_fin && !is_cancel && !is_join && !is_spawn && !is_active && !is_join_all {
-                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                tc_error_node(nid, "a task scope controller provides step, wait, wait_for, finished, cancel, join, spawn, active, and join_all");
-                return tc_val_void();
-            }
-            if is_spawn {
-                if arg_cnt < 1 || arg_cnt > 2 {
-                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                    tc_error_node(nid, "spawn takes a void task and an optional i64 concurrency limit");
-                    return tc_val_void();
-                }
-                let void_task_ty = tc_new_type(AstType {
-                    kind:  TY_TASK,
-                    flags: TYF_OWNS,
-                });
-                let _ = tc_adapt_val(g_tc_arg_nodes[node_base], g_tc_arg_vals[arg_base], void_task_ty);
-                if !tc_stopped() && arg_cnt == 2 {
-                    let _ = tc_adapt_val(g_tc_arg_nodes[node_base + 1], g_tc_arg_vals[arg_base + 1], g_tc_prim_ints[IS_I64 as i64]);
-                }
-                if tc_stopped() {
-                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                    return tc_val_void();
-                }
-                tc_mark_task_consumed(g_tc_arg_nodes[node_base]);
-                let dyn_sp = tc_erased_task_join_spec(void_task_ty, nid);
-                let td_sp = tc_decay_ref(g_tc_arg_vals[arg_base]);
-                let tt_sp = td_sp.type_id;
-                var eff_sp = dyn_sp;
-                if g_ast_types[tt_sp as i64].kind == TY_STRUCT && g_ast_structs[g_ast_types[tt_sp as i64].sub as i64].task_join != NO_ID {
-                    let cjoin_sp = tc_resolve_task_join_spec_val(td_sp, g_tc_arg_nodes[node_base]);
-                    if cjoin_sp != NO_ID { eff_sp = cjoin_sp; }
-                }
-                if !tc_stopped() && eff_sp != NO_ID && eff_sp < (g_tc_specs.len as u32) && g_tc_specs[eff_sp as i64].argtypes_len > 0 {
-                    tc_record_scope_dyn_task(scope_nid, eff_sp);
-                    let p_ab = g_tc_arg_vals.len;
-                    let p_nb = g_tc_arg_nodes.len;
-                    g_tc_arg_vals.push(tc_val_of(g_tc_type_ids[g_tc_specs[eff_sp as i64].argtypes_off as i64]));
-                    g_tc_arg_nodes.push(recv_node);
-                    let co_sb_s = g_tc_stores.len as u32;
-                    let co_ob_s = g_tc_co_origins.len;
-                    tc_apply_callee_shrinks(nid, eff_sp, p_ab, p_nb, 1, "task scope", co_sb_s, co_ob_s, 0);
-                    tc_apply_callee_grows(nid, eff_sp, p_ab, 1, "task scope");
-                    tc_apply_callee_rebinds(eff_sp);
-                    g_tc_arg_vals.pop();
-                    g_tc_arg_nodes.pop();
-                }
-                tc_record_call_info(nid, TcCallInfo { spec_id: dyn_sp, scope_ctrl: rvid, flags: CF_SCOPE_OP | CF_SCOPE_SPAWN });
-                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                tc_set_node_ty(nid, g_tc_prim_bool);
-                return tc_val_bool();
-            }
-            if is_active {
-                if arg_cnt != 0 {
-                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                    tc_error_node(nid, "active takes no arguments");
-                    return tc_val_void();
-                }
-                tc_record_call_info(nid, TcCallInfo { scope_ctrl: rvid, flags: CF_SCOPE_OP | CF_SCOPE_ACTIVE });
-                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                let i64t = g_tc_prim_ints[IS_I64 as i64];
-                tc_set_node_ty(nid, i64t);
-                return tc_val_of(i64t);
-            }
-            if is_join_all {
-                if arg_cnt != 0 {
-                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                    tc_error_node(nid, "join_all takes no arguments");
-                    return tc_val_void();
-                }
-                tc_record_call_info(nid, TcCallInfo { scope_ctrl: rvid, flags: CF_SCOPE_OP | CF_SCOPE_JOIN_ALL });
-                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                tc_set_node_ty(nid, g_tc_prim_void);
-                return tc_val_void();
-            }
-            if ast_span_eq_str(fname, "wait_for") {
-                if arg_cnt != 1 {
-                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                    tc_error_node(nid, "wait_for takes 1 i64 timeout argument");
-                    return tc_val_void();
-                }
-                let _ = tc_adapt_val(g_tc_arg_nodes[node_base], g_tc_arg_vals[arg_base], g_tc_prim_ints[IS_I64 as i64]);
-                if tc_stopped() {
-                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                    return tc_val_void();
-                }
-            }
-            if is_step || is_fin {
-                let sfl = CF_SCOPE_OP |
-                          (if ast_span_eq_str(fname, "step") || ast_span_eq_str(fname, "poll") { CF_SCOPE_STEP }
-                           else if ast_span_eq_str(fname, "wait_for") { CF_SCOPE_WAITFOR }
-                           else if ast_span_eq_str(fname, "wait") { CF_SCOPE_WAIT }
-                           else { CF_SCOPE_FINISHED });
-                tc_record_call_info(nid, TcCallInfo { scope_ctrl: rvid, scope_slot: task_idx as u32, flags: sfl });
-                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                tc_set_node_ty(nid, g_tc_prim_bool);
-                return tc_val_bool();
-            }
-            if is_cancel {
-                tc_record_call_info(nid, TcCallInfo {
-                    scope_ctrl: rvid,
-                    scope_slot: task_idx as u32,
-                    flags:      CF_SCOPE_OP | CF_SCOPE_CANCEL,
-                });
-                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                tc_set_node_ty(nid, g_tc_prim_void);
-                return tc_val_void();
-            }
-            if is_join {
-                let sc_cd = g_ast_calls[g_ast_nodes[scope_nid as i64].b as i64];
-                var ttid = tc_decay_ref(recv_val).type_id;
-                if task_idx >= 0 && task_idx < sc_cd.args_len && (g_tc_nflags[scope_nid as i64] & TCNF_HAS_CINFO) != 0 {
-                    let st_toff = g_tc_calls[g_tc_naux[scope_nid as i64] as i64].scope_types_off;
-                    ttid = tc_decay_ref(tc_val_of(g_tc_type_ids[st_toff + task_idx])).type_id;
-                }
-                tc_record_call_info(nid, TcCallInfo {
-                    scope_ctrl: rvid,
-                    scope_slot: task_idx as u32,
-                    flags:      CF_SCOPE_OP | CF_SCOPE_JOIN,
-                });
-                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                let rty = g_ast_types[ttid as i64];
-                if rty.kind == TY_TASK {
-                    let roff = g_tc_type_ids.len as u32;
-                    var ri: u32 = 0;
-                    while ri < rty.args_len {
-                        g_tc_type_ids.push(g_ast_type_ids[(rty.args_off + ri) as i64]);
-                        ri += 1;
-                    }
-                    g_tc_last_call_rets_off = roff;
-                    g_tc_last_call_rets_len = rty.args_len;
-                    if rty.args_len == 0 { tc_set_node_ty(nid, g_tc_prim_void); return tc_val_void(); }
-                    let r0 = g_tc_type_ids[roff as i64];
-                    tc_set_node_ty(nid, r0);
-                    return tc_val_of(r0);
-                }
-                if rty.kind == TY_STRUCT && g_ast_structs[rty.sub as i64].task_join != NO_ID {
-                    var jsp = NO_ID;
-                    if task_idx >= 0 && task_idx < sc_cd.args_len && (g_tc_nflags[scope_nid as i64] & TCNF_HAS_CINFO) != 0 {
-                        let sci_j = g_tc_calls[g_tc_naux[scope_nid as i64] as i64];
-                        if task_idx < sci_j.scope_tasks_len {
-                            jsp = g_tc_spec_ids[sci_j.scope_tasks_off + task_idx];
-                        }
-                    }
-                    if jsp == NO_ID {
-                        let join_fn = g_ast_structs[rty.sub as i64].task_join;
-                        g_tc_arg_vals.push(tc_val_of(ttid));
-                        g_tc_arg_nodes.push(recv_node);
-                        let bbase = g_tc_extra_bnds.len;
-                        let st_decl = g_ast_structs[rty.sub as i64];
-                        var gi: u32 = 0;
-                        while gi < st_decl.generics_len && gi < rty.args_len {
-                            g_tc_extra_bnds.push(TcBind {
-                                name:    g_ast_gparams[(st_decl.generics_off + gi) as i64].name,
-                                type_id: g_ast_type_ids[(rty.args_off + gi) as i64],
-                            });
-                            gi += 1;
-                        }
-                        jsp = tc_get_or_create_spec(join_fn, arg_base, 1, 1, bbase, nid);
-                        if g_tc_extra_bnds.len > bbase { g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - bbase); }
-                        g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                        g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                    }
-                    if tc_stopped() || jsp == NO_ID { return tc_val_void(); }
-                    let sp = g_tc_specs[jsp as i64];
-                    g_tc_nsym[nid as i64] = jsp;
-                    g_tc_last_call_rets_off = sp.rets_off;
-                    g_tc_last_call_rets_len = sp.rets_len;
-                    if sp.rets_len == 0 { tc_set_node_ty(nid, g_tc_prim_void); return tc_val_void(); }
-                    let r0 = g_tc_type_ids[sp.rets_off as i64];
-                    tc_set_node_ty(nid, r0);
-                    var rv = tc_val_of(r0);
-                    if tc_is_ref_or_slice(r0) && (g_ast_types[r0 as i64].flags & TYF_CONST) == 0 {
-                        rv.prov.flags = PRVF_WRITABLE;
-                    }
-                    return rv;
-                }
-                tc_set_node_ty(nid, g_tc_prim_void);
-                return tc_val_void();
-            }
-        }
-    }
-
-    // 1c. Task member calls (`.join()`, `.cancel()`, `task#await_result`)
     if has_recv {
-        let r_dec = tc_decay_ref(recv_val);
-        let rty = g_ast_types[r_dec.type_id as i64];
-        if rty.kind == TY_TASK {
-            if ast_span_eq_str(fname, "cancel") {
-                if arg_cnt > 0 || cd.trailing != NO_ID {
-                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                    tc_error_node(nid, "task cancel takes no arguments");
-                    return tc_val_void();
-                }
-                tc_mark_task_consumed(recv_node);
-                tc_record_call_info(nid, TcCallInfo { flags: CF_TASK_CANCEL });
-                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                tc_set_node_ty(nid, g_tc_prim_void);
-                return tc_val_void();
-            }
-            if ast_span_eq_str(fname, "join") || ast_span_eq_str(fname, "task#await_result") {
-                tc_mark_task_consumed(recv_node);
-                let is_aw = ast_span_eq_str(fname, "task#await_result") || cd.task_await != TAW_NONE;
-                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                let jsp = tc_erased_task_join_spec(r_dec.type_id, nid);
-                let sp = g_tc_specs[jsp as i64];
-                g_tc_nsym[nid as i64] = jsp;
-                var tv_off_e:  u32 = 0;
-                var tv_len_e:  u32 = 0;
-                var tlr_off_e: u32 = 0;
-                var tlr_len_e: u32 = 0;
-                if is_aw {
-                    tv_off_e, tv_len_e, tlr_off_e, tlr_len_e = tc_snapshot_task_vals_and_loans();
-                }
-                tc_record_call_info(nid, TcCallInfo {
-                    spec_id:         jsp,
-                    rettypes_off:    sp.rets_off,
-                    rettypes_len:    sp.rets_len,
-                    task_vals_off:   tv_off_e,
-                    task_vals_len:   tv_len_e,
-                    task_lroots_off: tlr_off_e,
-                    task_lroots_len: tlr_len_e,
-                    flags:           (if is_aw { CF_TASK_AWAIT } else { 0 }) |
-                                     (if cd.decorator_await { CF_DECO_AWAIT } else { 0 }),
-                });
-                g_tc_last_call_rets_off = sp.rets_off;
-                g_tc_last_call_rets_len = sp.rets_len;
-                let co_sb_ej = g_tc_stores.len as u32;
-                let co_ob_ej = g_tc_co_origins.len;
-                tc_apply_callee_shrinks(nid, jsp, arg_base, node_base, 0, ast_str(fname), co_sb_ej, co_ob_ej, 0);
-                tc_apply_callee_grows(nid, jsp, arg_base, 0, ast_str(fname));
-                tc_apply_callee_rebinds(jsp);
-                if sp.rets_len == 0 { tc_set_node_ty(nid, g_tc_prim_void); return tc_val_void(); }
-                let r0 = g_tc_type_ids[sp.rets_off as i64];
-                tc_set_node_ty(nid, r0);
-                return tc_val_of(r0);
-            }
-        }
-        if rty.kind == TY_STRUCT && g_ast_structs[rty.sub as i64].task_join != NO_ID {
-            let join_fn = g_ast_structs[rty.sub as i64].task_join;
-            if ast_span_eq_str(fname, "cancel") {
-                if arg_cnt > 0 || cd.trailing != NO_ID {
-                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                    tc_error_node(nid, "task cancel takes no arguments");
-                    return tc_val_void();
-                }
-                tc_mark_task_consumed(recv_node);
-                tc_record_call_info(nid, TcCallInfo { flags: CF_TASK_CANCEL });
-                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                tc_set_node_ty(nid, g_tc_prim_void);
-                return tc_val_void();
-            }
-            if ast_span_eq_str(fname, "join") || ast_span_eq_str(fname, "task#await_result") {
-                tc_mark_task_consumed(recv_node);
-                let is_aw = ast_span_eq_str(fname, "task#await_result") || cd.task_await != TAW_NONE;
-                // Specialize task join helper with receiver as its single arg
-                g_tc_arg_vals.push(TcVal {});
-                g_tc_arg_nodes.push(NO_ID);
-                g_tc_arg_vals[arg_base] = r_dec;
-                g_tc_arg_nodes[node_base] = recv_node;
-                let bbase = g_tc_extra_bnds.len;
-                let st_decl = g_ast_structs[rty.sub as i64];
-                var gi: u32 = 0;
-                while gi < st_decl.generics_len && gi < rty.args_len {
-                    g_tc_extra_bnds.push(TcBind {
-                        name:    g_ast_gparams[(st_decl.generics_off + gi) as i64].name,
-                        type_id: g_ast_type_ids[(rty.args_off + gi) as i64],
-                    });
-                    gi += 1;
-                }
-                let jsp = tc_get_or_create_spec(join_fn, arg_base, 1, 1, bbase, nid);
-                if g_tc_extra_bnds.len > bbase { g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - bbase); }
-                if tc_stopped() || jsp == NO_ID {
-                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                    return tc_val_void();
-                }
-                let _, _, loff_j, llen_j = tc_check_task_borrow_use(nid, recv_node, if cd.task_await == TAW_CHILD { 1 } else { 0 });
-                if tc_stopped() {
-                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                    return tc_val_void();
-                }
-                let sp = g_tc_specs[jsp as i64];
-                g_tc_nsym[nid as i64] = jsp;
-                var tv_off_c:  u32 = 0;
-                var tv_len_c:  u32 = 0;
-                var tlr_off_c: u32 = 0;
-                var tlr_len_c: u32 = 0;
-                if is_aw {
-                    tv_off_c, tv_len_c, tlr_off_c, tlr_len_c = tc_snapshot_task_vals_and_loans();
-                }
-                tc_record_call_info(nid, TcCallInfo {
-                    spec_id:         jsp,
-                    rettypes_off:    sp.rets_off,
-                    rettypes_len:    sp.rets_len,
-                    task_vals_off:   tv_off_c,
-                    task_vals_len:   tv_len_c,
-                    task_lroots_off: tlr_off_c,
-                    task_lroots_len: tlr_len_c,
-                    task_loans_off:  loff_j,
-                    task_loans_len:  llen_j,
-                    flags:           (if is_aw { CF_TASK_AWAIT } else { 0 }) |
-                                     (if cd.decorator_await { CF_DECO_AWAIT } else { 0 }),
-                });
-                g_tc_last_call_rets_off = sp.rets_off;
-                g_tc_last_call_rets_len = sp.rets_len;
-                let co_sb_tj = g_tc_stores.len as u32;
-                let co_ob_tj = g_tc_co_origins.len;
-                let saved_rt_tj = g_tc_replay_tracking;
-                g_tc_replay_tracking = true;
-                var rv_tj = if sp.rets_len == 0 { tc_val_void() } else { tc_val_of(g_tc_type_ids[sp.rets_off as i64]) };
-                tc_replay_callee_effects(nid, jsp, arg_base, 1, 0, rv_tj);
-                g_tc_replay_tracking = saved_rt_tj;
-                let co_ol_tj = g_tc_co_origins.len - co_ob_tj;
-                tc_apply_callee_shrinks(nid, jsp, arg_base, node_base, 1, ast_str(fname), co_sb_tj, co_ob_tj, co_ol_tj);
-                tc_apply_callee_grows(nid, jsp, arg_base, 1, ast_str(fname));
-                tc_apply_callee_rebinds(jsp);
-                if g_tc_co_origins.len > co_ob_tj { g_tc_co_origins.pop_n(g_tc_co_origins.len - co_ob_tj); }
-                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                if sp.rets_len == 0 { tc_set_node_ty(nid, g_tc_prim_void); return tc_val_void(); }
-                tc_set_node_ty(nid, rv_tj.type_id);
-                return rv_tj;
-            }
-        }
+        let in_scope, scope_val = tc_try_scope_member(nid, fname, recv_node, recv_val, scratch);
+        if in_scope { return scope_val; }
+        let is_task, task_val = tc_try_task_member(nid, cd, fname, recv_node, recv_val, scratch);
+        if is_task { return task_val; }
     }
 
     // 2. For UFCS member call, check type-param / default-scope shadowing, then prepend receiver
@@ -14295,8 +14878,7 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
         let mnm = ast_str(fname);
         let tp_ty_m, tp_fvi_m = tc_lookup_type_param_innermost(mnm);
         if tp_ty_m != NO_ID {
-            g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-            g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+            tc_release_call_args(scratch);
             g_tc_msg.clear();
             g_tc_msg.append("type parameter ");
             g_tc_msg.append(mnm);
@@ -14307,8 +14889,7 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
             return tc_val_void();
         }
         if tp_fvi_m != -1 {
-            g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-            g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+            tc_release_call_args(scratch);
             g_tc_msg.clear();
             g_tc_msg.append("type parameter ");
             g_tc_msg.append(mnm);
@@ -14321,8 +14902,7 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
         if tc_lookup_local_fn_first(mnm) == NO_ID {
             tc_check_default_scope_name(nid, mnm, true);
             if tc_stopped() {
-                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+                tc_release_call_args(scratch);
                 return tc_val_void();
             }
         }
@@ -14416,18 +14996,15 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
                (comp_recv_kind_of(tc_decay_ref(recv_val).type_id) & m_fb.recv) != 0 {
                 tc_no_array_join(recv_val);
                 if tc_stopped() {
-                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+                    tc_release_call_args(scratch);
                     return tc_val_void();
                 }
                 let bv = tc_check_builtin_call(nid, bi, true, recv_val, recv_node, arg_base + 1, arg_cnt, arg_grow_base);
-                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+                tc_release_call_args(scratch);
                 return bv;
             }
         }
-        g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-        g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+        tc_release_call_args(scratch);
         if has_recv && nm == "task#await_result" {
             tc_error_node(nid, "await needs an owned task constructed by an async fn");
             return tc_val_void();
@@ -14509,536 +15086,20 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
     //    and builtin fallback; int->float converting matches yield to both, §3.7/§6.4)
     let bbase = g_tc_extra_bnds.len;
     let ambase = g_tc_argmap.len;
-    var best_fn = NO_ID;
-    var best_score:    i32 = -1;
-    var best_ties:     i32 = 0;
-    var best_nwritten: i64 = full_cnt;
-    var conv_fn = NO_ID;
-    var conv_score:    i32 = -1;
-    var conv_ties:     i32 = 0;
-    var conv_nwritten: i64 = full_cnt;
-    var ci = cbase;
-    while ci < g_tc_cands.len {
-        let cfid = g_tc_cands[ci];
-        let ok, sc, nw = tc_try_match_fn(cfid, nid, full_base, full_cnt, bbase, ambase);
-        if g_tc_extra_bnds.len > bbase { g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - bbase); }
-        if g_tc_argmap.len > ambase { g_tc_argmap.pop_n(g_tc_argmap.len - ambase); }
-        if tc_stopped() { break; }
-        if ok {
-            if sc >= 10000 {
-                if sc > best_score {
-                    best_score = sc;
-                    best_fn = cfid;
-                    best_ties = 1;
-                    best_nwritten = nw;
-                } else if sc == best_score {
-                    best_ties += 1;
-                }
-            } else {
-                if sc > conv_score {
-                    conv_score = sc;
-                    conv_fn = cfid;
-                    conv_ties = 1;
-                    conv_nwritten = nw;
-                } else if sc == conv_score {
-                    conv_ties += 1;
-                }
-            }
-        }
-        ci += 1;
-    }
+    let direct, converting = tc_rank_call_candidates(nid, cbase, full_base, full_cnt);
 
-    // 4b. Case-function tag dispatch (§8.2): if no single overload matched directly,
-    //     check whether an enum-typed argument dispatches across variant overloads!
-    if !tc_stopped() && best_fn == NO_ID {
-        var disp_pos:         i64 = -1;
-        var disp_matches_cnt: i32 = 0;
-        var ai:               i64 = 0;
-        while ai < full_cnt {
-            let av_dec = tc_decay_ref(g_tc_arg_vals[full_base + ai]);
-            if g_ast_types[av_dec.type_id as i64].kind == TY_ENUM {
-                let cand_en_tid = av_dec.type_id;
-                let cand_ei = tc_get_enum_inst(cand_en_tid);
-                if cand_ei != NO_ID && !tc_stopped() {
-                    let cand_en = g_ast_enums[g_ast_types[cand_en_tid as i64].sub as i64];
-                    var pos_ok = cand_en.vars_len > 0;
-                    let saved_orig = g_tc_arg_vals[full_base + ai];
-                    var pvi: u32 = 0;
-                    while pvi < cand_en.vars_len && pos_ok && !tc_stopped() {
-                        let pvdecl = g_ast_variants[(cand_en.vars_off + pvi) as i64];
-                        let pvty = tc_new_type(AstType {
-                            kind:        TY_VARIANT,
-                            fileidx:     n.fileidx as i16,
-                            line:        n.line,
-                            col:         n.col,
-                            sub:         cand_en_tid,
-                            variant_idx: pvi,
-                            name:        pvdecl.name,
-                        });
-                        var pvval = av_dec;
-                        pvval.type_id = pvty;
-                        g_tc_arg_vals[full_base + ai] = pvval;
-                        var found_v = false;
-                        var pcj = cbase;
-                        while pcj < g_tc_cands.len {
-                            let pcfid = g_tc_cands[pcj];
-                            let pok0, _, _ = tc_try_match_fn(pcfid, nid, full_base, full_cnt, bbase, ambase);
-                            if pok0 && !tc_stopped() {
-                                let pcf = g_ast_fns[pcfid as i64];
-                                var pdp: i64 = if cd.argnames_len > 0 { -1 } else { ai };
-                                if cd.argnames_len > 0 {
-                                    var pp: i64 = 0;
-                                    while pp < pcf.params_len {
-                                        if g_tc_argmap[ambase + pp] == ai { pdp = pp; break; }
-                                        pp += 1;
-                                    }
-                                }
-                                if pdp >= 0 && pdp < pcf.params_len {
-                                    let raw_p = g_ast_params[pcf.params_off + pdp].type_id;
-                                    if raw_p != NO_ID {
-                                        let s_on_p = g_tc_extra_on;
-                                        let s_bs_p = g_tc_extra_base;
-                                        let s_bo_p = g_tc_bindonly;
-                                        g_tc_extra_base = bbase; g_tc_extra_on = true; g_tc_bindonly = false;
-                                        let pdpt = tc_subst_fn_type(pcfid, raw_p);
-                                        g_tc_extra_on = s_on_p; g_tc_extra_base = s_bs_p; g_tc_bindonly = s_bo_p;
-                                        let pdin = if pdpt != NO_ID && g_ast_types[pdpt as i64].kind == TY_REF { g_ast_types[pdpt as i64].sub } else { pdpt };
-                                        if pdin != NO_ID && g_ast_types[pdin as i64].kind == TY_VARIANT { found_v = true; }
-                                    }
-                                }
-                            }
-                            if g_tc_extra_bnds.len > bbase { g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - bbase); }
-                            if g_tc_argmap.len > ambase { g_tc_argmap.pop_n(g_tc_argmap.len - ambase); }
-                            if tc_stopped() || found_v { break; }
-                            pcj += 1;
-                        }
-                        if !found_v { pos_ok = false; }
-                        pvi += 1;
-                    }
-                    g_tc_arg_vals[full_base + ai] = saved_orig;
-                    if pos_ok {
-                        disp_matches_cnt += 1;
-                        if disp_matches_cnt > 1 {
-                            g_tc_msg.clear();
-                            g_tc_msg.append("call to ");
-                            g_tc_msg.append(nm);
-                            g_tc_msg.append(" could dispatch on more than one argument (v1 allows a single dispatch position)");
-                            tc_error_node(nid, g_tc_msg[..]);
-                            g_tc_cands.pop_n(g_tc_cands.len - cbase);
-                            g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                            g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                            return tc_val_void();
-                        }
-                        disp_pos = ai;
-                    }
-                }
-            }
-            ai += 1;
-        }
-        if disp_pos >= 0 {
-            let orig_arg = g_tc_arg_vals[full_base + disp_pos];
-            let orig_dec = tc_decay_ref(orig_arg);
-            let en_tid = orig_dec.type_id;
-            let ei = tc_get_enum_inst(en_tid);
-            if ei != NO_ID && !tc_stopped() {
-                let en_id = g_ast_types[en_tid as i64].sub;
-                let en_decl = g_ast_enums[en_id as i64];
-                var all_ok = en_decl.vars_len > 0;
-                var ret_ty = NO_ID;
-                var ret_len: u32 = 0;
-                var ret_off: u32 = 0;
-                var any_returns = false;
-                let dsp_off = g_tc_spec_ids.len as u32;
-                var di_res: u32 = 0;
-                while di_res < en_decl.vars_len { g_tc_spec_ids.push(NO_ID); di_res += 1; }
-                var vi: u32 = 0;
-                while vi < en_decl.vars_len && all_ok && !tc_stopped() {
-                    let vdecl = g_ast_variants[(en_decl.vars_off + vi) as i64];
-                    let vty = tc_new_type(AstType {
-                        kind:        TY_VARIANT,
-                        fileidx:     n.fileidx as i16,
-                        line:        n.line,
-                        col:         n.col,
-                        sub:         en_tid,
-                        variant_idx: vi,
-                        name:        vdecl.name,
-                    });
-                    var vval = orig_dec;
-                    vval.type_id = vty;
-                    g_tc_arg_vals[full_base + disp_pos] = vval;
-
-                    var vbest = NO_ID;
-                    var vscore: i32 = -1;
-                    var vnw:    i64 = full_cnt;
-                    var cj = cbase;
-                    while cj < g_tc_cands.len {
-                        let cfid = g_tc_cands[cj];
-                        let ok0, sc, nw = tc_try_match_fn(cfid, nid, full_base, full_cnt, bbase, ambase);
-                        var ok = ok0;
-                        if ok && !tc_stopped() {
-                            // A dispatch case must take the variant (or ref to it), not widen back to the whole ADT (§8.2).
-                            let cf_d = g_ast_fns[cfid as i64];
-                            var dp_idx: i64 = -1;
-                            if cd.argnames_len > 0 {
-                                var dp_p: i64 = 0;
-                                while dp_p < cf_d.params_len {
-                                    if g_tc_argmap[ambase + dp_p] == disp_pos { dp_idx = dp_p; break; }
-                                    dp_p += 1;
-                                }
-                            } else {
-                                dp_idx = disp_pos;
-                            }
-                            if dp_idx < 0 || dp_idx >= cf_d.params_len {
-                                ok = false;
-                            } else {
-                                let raw_dpt = g_ast_params[cf_d.params_off + dp_idx].type_id;
-                                if raw_dpt == NO_ID {
-                                    ok = false;
-                                } else {
-                                    let s_on_dp = g_tc_extra_on;
-                                    let s_bs_dp = g_tc_extra_base;
-                                    let s_bo_dp = g_tc_bindonly;
-                                    g_tc_extra_base = bbase;
-                                    g_tc_extra_on = true;
-                                    g_tc_bindonly = false;
-                                    let dpt = tc_subst_fn_type(cfid, raw_dpt);
-                                    g_tc_extra_on = s_on_dp;
-                                    g_tc_extra_base = s_bs_dp;
-                                    g_tc_bindonly = s_bo_dp;
-                                    let dpt_in = if dpt != NO_ID && g_ast_types[dpt as i64].kind == TY_REF {
-                                        g_ast_types[dpt as i64].sub
-                                    } else {
-                                        dpt
-                                    };
-                                    if dpt_in == NO_ID || g_ast_types[dpt_in as i64].kind != TY_VARIANT {
-                                        ok = false;
-                                    }
-                                }
-                            }
-                        }
-                        if g_tc_extra_bnds.len > bbase { g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - bbase); }
-                        if g_tc_argmap.len > ambase { g_tc_argmap.pop_n(g_tc_argmap.len - ambase); }
-                        if tc_stopped() { break; }
-                        if ok && sc > vscore {
-                            vscore = sc;
-                            vbest = cfid;
-                            vnw = nw;
-                        }
-                        cj += 1;
-                    }
-                    if vbest == NO_ID || tc_stopped() {
-                        all_ok = false;
-                        break;
-                    }
-                    if (g_ast_fns[vbest as i64].flags & FNF_THREAD) != 0 {
-                        g_tc_msg.clear();
-                        g_tc_msg.append("thread_fn ");
-                        g_tc_msg.append(ast_str(g_ast_fns[vbest as i64].name));
-                        g_tc_msg.append(" is spawned with thread_spawn, not called");
-                        tc_error_node(nid, g_tc_msg[..]);
-                        all_ok = false;
-                        break;
-                    }
-                    if vnw < g_ast_fns[vbest as i64].params_len {
-                        g_tc_msg.clear();
-                        g_tc_msg.append("call to ");
-                        g_tc_msg.append(nm);
-                        g_tc_msg.append(" dispatches on a variant only with every argument written (§8.2)");
-                        tc_error_node(nid, g_tc_msg[..]);
-                        all_ok = false;
-                        break;
-                    }
-                    let _, _, _ = tc_try_match_fn(vbest, nid, full_base, full_cnt, bbase, ambase);
-                    if g_tc_argmap.len > ambase { g_tc_argmap.pop_n(g_tc_argmap.len - ambase); }
-                    let vsp = tc_get_or_create_spec(vbest, full_base, full_cnt, vnw, bbase, nid);
-                    if g_tc_extra_bnds.len > bbase { g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - bbase); }
-                    if tc_stopped() || vsp == NO_ID { all_ok = false; break; }
-                    let sp = g_tc_specs[vsp as i64];
-                    if (disp_pos as u32) < sp.argtypes_len {
-                        let dpty = g_tc_type_ids[(sp.argtypes_off + (disp_pos as u32)) as i64];
-                        if g_ast_types[dpty as i64].kind == TY_REF {
-                            if (g_ast_types[en_tid as i64].flags & TYF_VARMODE) == 0 {
-                                g_tc_msg.clear();
-                                g_tc_msg.append("cannot pass the payload of fixed-mode ");
-                                g_tc_msg.append(ast_str(en_decl.name));
-                                g_tc_msg.append(" by reference to a case of ");
-                                g_tc_msg.append(nm);
-                                g_tc_msg.append(" (§3.5); take it by value: ");
-                                tc_append_type_str(g_tc_msg, vty);
-                                tc_error_node(nid, g_tc_msg[..]);
-                                all_ok = false;
-                                break;
-                            }
-                        } else if tc_has_rel_ref(vty, false) {
-                            g_tc_msg.clear();
-                            g_tc_msg.append("cannot copy the payload of ");
-                            g_tc_msg.append(ast_str(vdecl.name));
-                            g_tc_msg.append(", which contains self-relative references, into a case of ");
-                            g_tc_msg.append(nm);
-                            g_tc_msg.append(" taking it by value (§3.9); take it by reference: ");
-                            tc_append_type_str(g_tc_msg, vty);
-                            g_tc_msg.push('&');
-                            tc_error_node(nid, g_tc_msg[..]);
-                            all_ok = false;
-                            break;
-                        }
-                        if !tc_is_ref_or_slice(dpty) && orig_arg.implicit_copy != NO_ID {
-                            tc_implicit_copy_error(orig_arg.implicit_copy);
-                            all_ok = false;
-                            break;
-                        }
-                    }
-                    let co_sb_d = g_tc_stores.len as u32;
-                    let co_ob_d = g_tc_co_origins.len;
-                    tc_apply_callee_shrinks(nid, vsp, full_base, full_base, vnw, nm, co_sb_d, co_ob_d, 0);
-                    tc_apply_callee_grows(nid, vsp, full_base, vnw, nm);
-                    tc_check_callee_relative(nid, vsp, full_base, vnw);
-                    if tc_stopped() { all_ok = false; break; }
-                    g_tc_spec_ids[(dsp_off + vi) as i64] = vsp;
-                    if (sp.flags & SPF_NEVER_RETURNS) == 0 { any_returns = true; }
-                    if vi == 0 {
-                        ret_off = sp.rets_off;
-                        ret_len = sp.rets_len;
-                        if sp.rets_len > 0 { ret_ty = g_tc_type_ids[sp.rets_off as i64]; }
-                    } else {
-                        let sp0_d = g_tc_specs[g_tc_spec_ids[dsp_off as i64] as i64];
-                        if sp.rets_len != sp0_d.rets_len {
-                            g_tc_msg.clear();
-                            g_tc_msg.append("case functions of ");
-                            g_tc_msg.append(nm);
-                            g_tc_msg.append(" disagree on return counts");
-                            tc_error_node(nid, g_tc_msg[..]);
-                            all_ok = false;
-                            break;
-                        }
-                        var rk_d: u32 = 0;
-                        while rk_d < sp.rets_len {
-                            let rt_vi = g_tc_type_ids[(sp.rets_off + rk_d) as i64];
-                            let rt_0 = g_tc_type_ids[(sp0_d.rets_off + rk_d) as i64];
-                            if !tc_type_eq(rt_vi, rt_0) {
-                                g_tc_msg.clear();
-                                g_tc_msg.append("case functions of ");
-                                g_tc_msg.append(nm);
-                                g_tc_msg.append(" disagree on return types: ");
-                                tc_append_type_str(g_tc_msg, rt_vi);
-                                g_tc_msg.append(" vs ");
-                                tc_append_type_str(g_tc_msg, rt_0);
-                                tc_error_node(nid, g_tc_msg[..]);
-                                all_ok = false;
-                                break;
-                            }
-                            rk_d += 1;
-                        }
-                        if !all_ok { break; }
-                        var pk_d: u32 = 0;
-                        while pk_d < sp.argtypes_len && pk_d < sp0_d.argtypes_len {
-                            if pk_d != disp_pos {
-                                let pt_vi = g_tc_type_ids[(sp.argtypes_off + pk_d) as i64];
-                                let pt_0 = g_tc_type_ids[(sp0_d.argtypes_off + pk_d) as i64];
-                                if !tc_type_eq(pt_vi, pt_0) {
-                                    g_tc_msg.clear();
-                                    g_tc_msg.append("case functions of ");
-                                    g_tc_msg.append(nm);
-                                    g_tc_msg.append(" disagree on non-dispatch parameter types");
-                                    tc_error_node(nid, g_tc_msg[..]);
-                                    all_ok = false;
-                                    break;
-                                }
-                            }
-                            pk_d += 1;
-                        }
-                        if !all_ok { break; }
-                    }
-                    vi += 1;
-                }
-                g_tc_arg_vals[full_base + disp_pos] = orig_arg;
-                if all_ok && !tc_stopped() {
-                    if tc_class_of(en_tid) == SC_RESIZABLE {
-                        tc_error_node(nid, "dispatching a resizable ADT payload is not supported by the C backend yet; match its tag without a payload binder, or use a standalone resizable struct");
-                        g_tc_cands.pop_n(g_tc_cands.len - cbase);
-                        g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                        g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                        return tc_val_void();
-                    }
-                    let dsp_len = en_decl.vars_len;
-                    tc_judge_call_casts_dispatch(nid, cbase, disp_pos, en_tid, dsp_off, dsp_len, full_base, full_cnt);
-                    // §7.8: case taking a non-fixed-size variant by value holds a copy across cycle calls
-                    let cur_sp_d = tc_cur_spec();
-                    if cur_sp_d != NO_ID && (g_tc_specs[cur_sp_d as i64].flags & SPF_INCYCLE) != 0 {
-                        let cur_ch = tc_cycle_head(cur_sp_d);
-                        var into_sp = NO_ID;
-                        var ci_cy: u32 = 0;
-                        while ci_cy < dsp_len {
-                            let vsp_c = g_tc_spec_ids[(dsp_off + ci_cy) as i64];
-                            if (g_tc_specs[vsp_c as i64].flags & SPF_INCYCLE) != 0 &&
-                               tc_cycle_head(vsp_c) == cur_ch {
-                                into_sp = vsp_c;
-                                break;
-                            }
-                            ci_cy += 1;
-                        }
-                        if into_sp != NO_ID {
-                            var ci_v: u32 = 0;
-                            while ci_v < dsp_len {
-                                let vsp_v = g_tc_spec_ids[(dsp_off + ci_v) as i64];
-                                let sp_v = g_tc_specs[vsp_v as i64];
-                                if (disp_pos as u32) < sp_v.argtypes_len {
-                                    let dp_v = g_tc_type_ids[(sp_v.argtypes_off + (disp_pos as u32)) as i64];
-                                    if g_ast_types[dp_v as i64].kind != TY_REF && tc_needs_cycle_stack(dp_v) {
-                                        let sp_vf = g_ast_fns[sp_v.fn_id as i64];
-                                        g_tc_msg.clear();
-                                        g_tc_msg.append(tc_frame_fn_name(g_tc_frames.len - 1));
-                                        g_tc_msg.append(" calls into its recursive cycle through ");
-                                        g_tc_msg.append(ast_str(g_ast_fns[g_tc_specs[into_sp as i64].fn_id as i64].name));
-                                        g_tc_msg.append(" while case parameter ");
-                                        if (disp_pos as u32) < sp_vf.params_len {
-                                            g_tc_msg.append(ast_str(g_ast_params[(sp_vf.params_off + (disp_pos as u32)) as i64].name));
-                                        }
-                                        g_tc_msg.append(" holds a by-value copy of non-fixed-size ");
-                                        tc_append_type_str(g_tc_msg, dp_v);
-                                        g_tc_msg.append(" (§7.8): take it by reference: ");
-                                        tc_append_type_str(g_tc_msg, dp_v);
-                                        g_tc_msg.push('&');
-                                        tc_error_node(nid, g_tc_msg[..]);
-                                        g_tc_cands.pop_n(g_tc_cands.len - cbase);
-                                        g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                                        g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                                        return tc_val_void();
-                                    }
-                                }
-                                ci_v += 1;
-                            }
-                        }
-                    }
-                    // Phase 2: adapt non-dispatch arguments to the shared parameter types (§8.2).
-                    tc_ref_copy_warnings(orig_arg);
-                    if dsp_len > 0 {
-                        let sp0 = g_tc_specs[g_tc_spec_ids[dsp_off as i64] as i64];
-                        var ai_d: i64 = 0;
-                        while ai_d < full_cnt && ai_d < sp0.argtypes_len && !tc_stopped() {
-                            if ai_d != disp_pos {
-                                let an_d = g_tc_arg_nodes[full_base + ai_d];
-                                if an_d != NO_ID {
-                                    let pty_d = g_tc_type_ids[sp0.argtypes_off + ai_d];
-                                    let av_d = g_tc_arg_vals[full_base + ai_d];
-                                    let byref_d = (av_d.flags & VALF_STORAGE_BRANCHES) != 0 &&
-                                                  g_ast_types[pty_d as i64].kind == TY_REF &&
-                                                  !tc_is_rel_ref(pty_d);
-                                    if !byref_d { tc_ref_copy_warnings(av_d); }
-                                    else {
-                                        let post_r_d = g_tc_reachable;
-                                        g_tc_reachable = call_entry_reach;
-                                        tc_dest_push(TcDest {});
-                                        let nv_d = tc_check_expr(an_d, pty_d);
-                                        tc_dest_pop();
-                                        g_tc_reachable = post_r_d;
-                                        if !tc_stopped() { g_tc_arg_vals[full_base + ai_d] = nv_d; }
-                                    }
-                                    if !tc_stopped() {
-                                        let saved_ca_d = g_tc_in_call_adapt;
-                                        g_tc_in_call_adapt = true;
-                                        let _ = tc_adapt_val(an_d, g_tc_arg_vals[full_base + ai_d], pty_d);
-                                        g_tc_in_call_adapt = saved_ca_d;
-                                    }
-                                }
-                            }
-                            ai_d += 1;
-                        }
-                        if !fnval_cands_only && !tc_stopped() {
-                            var di_w: u32 = 0;
-                            while di_w < dsp_len {
-                                tc_warn_deprecated_fn(nid, g_tc_specs[g_tc_spec_ids[(dsp_off + di_w) as i64] as i64].fn_id);
-                                di_w += 1;
-                            }
-                        }
-                    }
-                    if tc_stopped() {
-                        g_tc_cands.pop_n(g_tc_cands.len - cbase);
-                        g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                        g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                        return tc_val_void();
-                    }
-                    g_tc_last_call_vals.clear();
-                    var rvi_d: u32 = 0;
-                    while rvi_d < ret_len {
-                        let rti_d = g_tc_type_ids[(ret_off + rvi_d) as i64];
-                        var v_d = tc_val_of(rti_d);
-                        if tc_is_ref_or_slice(rti_d) && (g_ast_types[rti_d as i64].flags & TYF_CONST) == 0 {
-                            v_d.prov.flags = PRVF_WRITABLE;
-                        }
-                        g_tc_last_call_vals.push(v_d);
-                        rvi_d += 1;
-                    }
-                    var rv_reached: u64 = 0;
-                    var di_r:       u32 = 0;
-                    while di_r < dsp_len && !tc_stopped() {
-                        let vsp = g_tc_spec_ids[(dsp_off + di_r) as i64];
-                        let sp_r = g_tc_specs[vsp as i64];
-                        let cur_vnw = if full_cnt < sp_r.params_len { full_cnt } else { sp_r.params_len };
-                        var rpos_d: u32 = 0;
-                        let npos_d = if ret_len > 0 { ret_len } else { 1 };
-                        while rpos_d < npos_d && !tc_stopped() {
-                            let rti_d = if ret_len > 0 { g_tc_type_ids[(ret_off + rpos_d) as i64] } else { NO_ID };
-                            var arm_rv = if rti_d != NO_ID { tc_val_of(rti_d) } else { tc_val_void() };
-                            if rti_d != NO_ID && tc_is_ref_or_slice(rti_d) && (g_ast_types[rti_d as i64].flags & TYF_CONST) == 0 {
-                                arm_rv.prov.flags = PRVF_WRITABLE;
-                            }
-                            tc_replay_callee_effects(nid, vsp, full_base, cur_vnw, rpos_d, arm_rv);
-                            if tc_stopped() { break; }
-                            if ret_len > 0 && rpos_d < 64 {
-                                let arm_reaches = (sp_r.flags & SPF_INPROGRESS) != 0 ||
-                                                  (rpos_d < sp_r.retroots_len && (g_tc_ret_roots[(sp_r.retroots_off + rpos_d) as i64].flags & RRF_SET) != 0);
-                                let bit = (1 as u64) << rpos_d;
-                                if (rv_reached & bit) == 0 {
-                                    if arm_reaches {
-                                        g_tc_last_call_vals[rpos_d as i64] = arm_rv;
-                                        rv_reached = rv_reached | bit;
-                                    }
-                                } else if arm_reaches {
-                                    g_tc_last_call_vals[rpos_d as i64].prov = tc_merge_prov(g_tc_last_call_vals[rpos_d as i64].prov, arm_rv.prov);
-                                    if (g_tc_last_call_vals[rpos_d as i64].flags & VALF_HOLDER_SET) != 0 && (arm_rv.flags & VALF_HOLDER_SET) != 0 {
-                                        let _ = tc_roots_add(g_tc_last_call_vals[rpos_d as i64].holder_roots, arm_rv.holder_roots);
-                                    }
-                                }
-                            }
-                            rpos_d += 1;
-                        }
-                        di_r += 1;
-                    }
-                    if tc_stopped() {
-                        g_tc_last_call_vals.clear();
-                        g_tc_cands.pop_n(g_tc_cands.len - cbase);
-                        g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                        g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                        return tc_val_void();
-                    }
-                    tc_record_call_info(nid, TcCallInfo {
-                        rettypes_off: ret_off,
-                        rettypes_len: ret_len,
-                        dispatch_off: dsp_off,
-                        dispatch_len: dsp_len,
-                        dispatch_arg: disp_pos as i32,
-                        flags:        CF_DISPATCH,
-                    });
-                    g_tc_cands.pop_n(g_tc_cands.len - cbase);
-                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
-                    if !any_returns { g_tc_reachable = false; }
-                    g_tc_last_call_rets_off = ret_off;
-                    g_tc_last_call_rets_len = ret_len;
-                    if ret_ty == NO_ID {
-                        tc_set_node_ty(nid, g_tc_prim_void);
-                        return tc_val_void();
-                    }
-                    tc_set_node_ty(nid, ret_ty);
-                    return g_tc_last_call_vals[0];
-                }
-            }
+    if !tc_stopped() && direct.fn_id == NO_ID {
+        let handled, result = tc_try_tag_dispatch(nid, nm, cbase, full_base, full_cnt,
+                                                  call_entry_reach, fnval_cands_only);
+        if handled {
+            g_tc_cands.pop_n(g_tc_cands.len - cbase);
+            tc_release_call_args(scratch);
+            return result;
         }
     }
 
     // User overload set sharing a builtin's name takes the calls it matches; the builtin takes the rest (§3.7)
-    if !tc_stopped() && best_fn == NO_ID && bi != B_NONE {
+    if !tc_stopped() && direct.fn_id == NO_ID && bi != B_NONE {
         let fb_mark = g_tc_builtin_fb.len;
         var fbi: i64 = 0;
         while fbi < arg_cnt { g_tc_builtin_fb.push(g_tc_arg_nodes[node_base + fbi]); fbi += 1; }
@@ -15052,27 +15113,21 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
                     let bv = tc_check_builtin_call(nid, bi, true, g_tc_arg_vals[arg_base],
                                                    g_tc_arg_nodes[node_base], arg_base + 1, arg_cnt - 1, arg1_grow_base);
                     if g_tc_builtin_fb.len > fb_mark { g_tc_builtin_fb.pop_n(g_tc_builtin_fb.len - fb_mark); }
-                    g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                    g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+                    tc_release_call_args(scratch);
                     return bv;
                 }
             } else if !has_recv && !is_mem && arg_cnt >= meta.minargs && arg_cnt <= meta.maxargs {
                 g_tc_cands.pop_n(g_tc_cands.len - cbase);
                 let bv = tc_check_builtin_call(nid, bi, false, TcVal {}, NO_ID, arg_base, arg_cnt, arg_grow_base);
                 if g_tc_builtin_fb.len > fb_mark { g_tc_builtin_fb.pop_n(g_tc_builtin_fb.len - fb_mark); }
-                g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-                g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+                tc_release_call_args(scratch);
                 return bv;
             }
         }
         if g_tc_builtin_fb.len > fb_mark { g_tc_builtin_fb.pop_n(g_tc_builtin_fb.len - fb_mark); }
     }
-    if !tc_stopped() && best_fn == NO_ID && conv_fn != NO_ID {
-        best_fn = conv_fn;
-        best_score = conv_score;
-        best_ties = conv_ties;
-        best_nwritten = conv_nwritten;
-    }
+    let winner = if direct.fn_id != NO_ID || tc_stopped() { direct } else { converting };
+    let best_fn = winner.fn_id;
 
     if tc_stopped() || best_fn == NO_ID {
         if !tc_stopped() {
@@ -15287,11 +15342,10 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
             tc_error_node(nid, g_tc_msg[..]);
         }
         if g_tc_cands.len > cbase { g_tc_cands.pop_n(g_tc_cands.len - cbase); }
-        g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-        g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+        tc_release_call_args(scratch);
         return tc_val_void();
     }
-    if best_ties > 1 {
+    if winner.ties > 1 {
         var has_imp_tie = false;
         var ti_a: i64 = 0;
         while ti_a < full_cnt {
@@ -15299,8 +15353,7 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
             ti_a += 1;
         }
         g_tc_cands.pop_n(g_tc_cands.len - cbase);
-        g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-        g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+        tc_release_call_args(scratch);
         g_tc_msg.clear();
         if has_imp_tie {
             g_tc_msg.append("ambiguous implicit enum variant in call to ");
@@ -15317,8 +15370,7 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
     // Re-bind generics for the winning overload; if named args were used, reorder into parameter slots!
     if (g_ast_fns[best_fn as i64].flags & FNF_THREAD) != 0 && !g_tc_in_thread_spawn {
         g_tc_cands.pop_n(g_tc_cands.len - cbase);
-        g_tc_arg_vals.pop_n(g_tc_arg_vals.len - arg_base);
-        g_tc_arg_nodes.pop_n(g_tc_arg_nodes.len - node_base);
+        tc_release_call_args(scratch);
         g_tc_msg.clear();
         g_tc_msg.append("thread_fn ");
         g_tc_msg.append(ast_str(g_ast_fns[best_fn as i64].name));
@@ -15327,92 +15379,10 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
         return tc_val_void();
     }
     let _, _, _ = tc_try_match_fn(best_fn, nid, full_base, full_cnt, bbase, ambase);
-    tc_judge_call_casts_normal(nid, cbase, best_fn, best_nwritten, full_base, full_cnt, bbase, ambase,
+    tc_judge_call_casts_normal(nid, cbase, best_fn, winner.nwritten, full_base, full_cnt, bbase, ambase,
                                cd.argnames_len > 0, bi != B_NONE);
-    var spec_arg_base = full_base;
-    var spec_arg_cnt = full_cnt;
-    var spec_nw = best_nwritten;
-    var call_def_mask: u64 = 0;
-    if cd.argnames_len > 0 {
-        let bf = g_ast_fns[best_fn as i64];
-        let re_base = g_tc_arg_vals.len;
-        let ns_on = g_tc_extra_on;
-        let ns_base = g_tc_extra_base;
-        g_tc_extra_base = bbase;
-        g_tc_extra_on = true;
-        var p: u32 = 0;
-        while p < bf.params_len {
-            let mi_a = g_tc_argmap[ambase + p] as i64;
-            if mi_a >= 0 {
-                g_tc_arg_vals.push(g_tc_arg_vals[full_base + mi_a]);
-                g_tc_arg_nodes.push(g_tc_arg_nodes[full_base + mi_a]);
-            } else {
-                let pm = g_ast_params[(bf.params_off + p) as i64];
-                let dty = if pm.type_id != NO_ID { tc_subst(pm.type_id) } else { NO_ID };
-                var dv, d_nid = tc_check_param_default(nid, best_fn, p, dty, bbase);
-                if tc_stopped() { break; }
-                if dty != NO_ID { dv.type_id = dty; }
-                g_tc_arg_vals.push(dv);
-                g_tc_arg_nodes.push(d_nid);
-                if p < 64 { call_def_mask = call_def_mask | ((1 as u64) << p); }
-            }
-            p += 1;
-        }
-        g_tc_extra_base = ns_base;
-        g_tc_extra_on = ns_on;
-        spec_arg_base = re_base;
-        spec_arg_cnt = bf.params_len;
-        spec_nw = bf.params_len;
-    }
-    if g_tc_argmap.len > ambase { g_tc_argmap.pop_n(g_tc_argmap.len - ambase); }
-
-    // Check positional omitted default arguments in their own DefaultScope frame (§7.1)
-    // and materialize them into the call's argument slice so root classes and stores see them!
-    if !tc_stopped() && cd.argnames_len == 0 && spec_nw < g_ast_fns[best_fn as i64].params_len {
-        let bf = g_ast_fns[best_fn as i64];
-        let re_base = g_tc_arg_vals.len;
-        var wi_d: i64 = 0;
-        while wi_d < spec_nw {
-            g_tc_arg_vals.push(g_tc_arg_vals[full_base + wi_d]);
-            g_tc_arg_nodes.push(g_tc_arg_nodes[full_base + wi_d]);
-            wi_d += 1;
-        }
-        let ns_on = g_tc_extra_on;
-        let ns_base = g_tc_extra_base;
-        g_tc_extra_base = bbase;
-        g_tc_extra_on = true;
-        var p = spec_nw as u32;
-        while p < bf.params_len && !tc_stopped() {
-            let pm = g_ast_params[(bf.params_off + p) as i64];
-            let dty = if pm.type_id != NO_ID { tc_subst(pm.type_id) } else { NO_ID };
-            if pm.default_val != NO_ID {
-                var dv, d_nid = tc_check_param_default(nid, best_fn, p, dty, bbase);
-                if tc_stopped() { break; }
-                if dty != NO_ID { dv.type_id = dty; }
-                g_tc_arg_vals.push(dv);
-                g_tc_arg_nodes.push(d_nid);
-                if p < 64 { call_def_mask = call_def_mask | ((1 as u64) << p); }
-            } else {
-                g_tc_arg_vals.push(if dty != NO_ID { tc_val_of(dty) } else { tc_val_void() });
-                g_tc_arg_nodes.push(NO_ID);
-                if p < 64 { call_def_mask = call_def_mask | ((1 as u64) << p); }
-            }
-            p += 1;
-        }
-        g_tc_extra_base = ns_base;
-        g_tc_extra_on = ns_on;
-        if !tc_stopped() {
-            var fi_d = spec_nw;
-            while fi_d < full_cnt {
-                g_tc_arg_vals.push(g_tc_arg_vals[full_base + fi_d]);
-                g_tc_arg_nodes.push(g_tc_arg_nodes[full_base + fi_d]);
-                fi_d += 1;
-            }
-            spec_arg_base = re_base;
-            spec_nw = bf.params_len;
-            spec_arg_cnt = g_tc_arg_vals.len - re_base;
-        }
-    }
+    let spec_arg_base, spec_arg_cnt, spec_nw, call_def_mask =
+        tc_materialize_call_args(nid, winner, cd.argnames_len > 0, full_base, full_cnt, bbase, ambase);
 
     // Resolve any deferred implicit `.Variant` / `{ ... }` args now that parameter types are known
     let bf_decl = g_ast_fns[best_fn as i64];
@@ -15488,24 +15458,19 @@ recursive fn tc_prepare_call(nid: u32, expected: u32, n: AstNode, cd: AstCallDat
                 fa_i += 1;
             }
             if all_args_flex && seen_gen_arg {
-                var t_best = NO_ID;
-                var t_score: i32 = -1;
-                var t_ties:  i32 = 0;
+                var trial = TcOverloadMatch {};
                 let tbbase = g_tc_extra_bnds.len;
                 let tambase = g_tc_argmap.len;
                 var tci = cbase;
                 while tci < g_tc_cands.len {
                     let cfid = g_tc_cands[tci];
-                    let tok, tsc, _ = tc_try_match_fn(cfid, nid, tr_base, full_cnt, tbbase, tambase);
+                    let tok, tsc, tnw = tc_try_match_fn(cfid, nid, tr_base, full_cnt, tbbase, tambase);
                     if g_tc_extra_bnds.len > tbbase { g_tc_extra_bnds.pop_n(g_tc_extra_bnds.len - tbbase); }
                     if g_tc_argmap.len > tambase { g_tc_argmap.pop_n(g_tc_argmap.len - tambase); }
-                    if tok {
-                        if tsc > t_score { t_score = tsc; t_best = cfid; t_ties = 1; }
-                        else if tsc == t_score { t_ties += 1; }
-                    }
+                    if tok { tc_consider_overload(trial, cfid, tsc, tnw); }
                     tci += 1;
                 }
-                if t_ties == 1 && t_best == best_fn {
+                if trial.ties == 1 && trial.fn_id == best_fn {
                     gen_flex_f64 = true;
                     let want_f32 = expected != NO_ID && g_ast_types[expected as i64].kind == TY_FLT &&
                                    g_ast_types[expected as i64].storage == FS_F32;

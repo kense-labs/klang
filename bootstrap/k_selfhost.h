@@ -748,6 +748,21 @@ struct BuiltinMeta_g {
     uint16_t flags_g;
 };
 
+typedef struct TcCallScratch_g TcCallScratch_g;
+struct TcCallScratch_g {
+    int64_t arg_base_g;
+    int64_t node_base_g;
+    int64_t arg_cnt_g;
+};
+
+typedef struct TcOverloadMatch_g TcOverloadMatch_g;
+struct TcOverloadMatch_g {
+    uint32_t fn_id_g;
+    int32_t score_g;
+    int32_t ties_g;
+    int64_t nwritten_g;
+};
+
 struct TcCallPlan_g {
     uint32_t best_fn_g;
     int64_t spec_arg_base_g;
@@ -2774,26 +2789,6 @@ struct TcMatchRange_g {
     int64_t hi_g;
 };
 
-typedef struct TcScopeResizeRun_g TcScopeResizeRun_g;
-struct TcScopeResizeRun_g {
-    uint32_t off_g;
-    uint32_t len_g;
-};
-
-typedef struct TcIdRun_g TcIdRun_g;
-struct TcIdRun_g {
-    uint32_t off_g;
-    uint32_t len_g;
-};
-
-typedef struct TcTaskArgRoot_g TcTaskArgRoot_g;
-struct TcTaskArgRoot_g {
-    uint32_t arg_node_g;
-    uint32_t type_id_g;
-    TcRoots_g roots_g;
-    int32_t field_g;
-};
-
 typedef struct TcTaskLoanRoot_g TcTaskLoanRoot_g;
 struct TcTaskLoanRoot_g {
     uint32_t vid_g;
@@ -2883,6 +2878,27 @@ struct TcQueueRecv_g {
     uint32_t call_id_g;
 };
 
+typedef struct TcScopeResizeRun_g TcScopeResizeRun_g;
+struct TcScopeResizeRun_g {
+    uint32_t off_g;
+    uint32_t len_g;
+};
+
+typedef struct TcIdRun_g TcIdRun_g;
+struct TcIdRun_g {
+    uint32_t off_g;
+    uint32_t len_g;
+};
+
+typedef struct TcTaskArgRoot_g TcTaskArgRoot_g;
+struct TcTaskArgRoot_g {
+    uint32_t arg_node_g;
+    uint32_t type_id_g;
+    TcRoots_g roots_g;
+    int32_t field_g;
+};
+
+typedef TcOverloadMatch_g *r_TcOverloadMatch_g K_ALIGN1;
 typedef struct TcCastTally_g TcCastTally_g;
 struct TcCastTally_g {
     int32_t fidx_g;
