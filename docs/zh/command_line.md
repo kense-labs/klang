@@ -503,6 +503,11 @@ k dap [--lldb-dap path] [--stdlib dir] [--cc name|path]
 k dap --probe
 ```
 
+`--probe` 仅查找可执行文件。调试会话初始化时，适配器必须声明
+`supportsReadMemoryRequest` 才能显示 K 变量。本机 Linux ARM64 实测中，
+LLDB 20.1.2 通过真实会话，18.1.3 未声明该能力。可通过 `K_LLDB_DAP`
+或 VS Code 启动配置中的 `lldbDapPath` 指定兼容的适配器。
+
 `k dap` 通过标准输入和标准输出上的调试适配器协议（DAP）为编辑器提供服务，并在底层驱动 `lldb-dap`。直接启动 `.k` 源文件时会自动以 `k build --debug` 编译，并借助生成的 `.debug.json` 布局映射呈现 K 函数调用栈、作用域内的 K 局部/全局变量、按 K 类型解码的值（字符串、切片、定长/限长/可变长数组、结构体、ADT、可选值与引用）、K 监视/悬停路径求值、跳过 `<k-generated>` 的单步调试，以及在 K 运行时检查失败时自动作为异常暂停。
 
 | 选项 | 说明 |

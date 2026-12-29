@@ -135321,9 +135321,9 @@ K_SHARD_FN uint8_t sh_parse_c_uint_g_5633(void *raw_g_data, int64_t raw_g_len, k
     for (;;) {
         if (!((uint8_t)((k_i64)((k_i64)(b_g)) > (k_i64)(a_g)))) goto L1;
         uint8_t ch_g;
-        t3 = k_sub_i64((k_i64)(b_g), 1, k_file82, 839);
+        t3 = k_sub_i64((k_i64)(b_g), 1, k_file82, 841);
         uint8_t *t4 = raw_g.data;
-        uint8_t c_g = t4[K_IDX((int64_t)(t3), raw_g.len, k_file82, 839)];
+        uint8_t c_g = t4[K_IDX((int64_t)(t3), raw_g.len, k_file82, 841)];
         {
             if (!(k_sub_u8(c_g, 65) <= 25)) goto L6;
             {
@@ -135340,11 +135340,11 @@ K_SHARD_FN uint8_t sh_parse_c_uint_g_5633(void *raw_g_data, int64_t raw_g_len, k
             goto L1;
         }
         L7:;
-        b_g = k_sub_i64(b_g, 1, k_file82, 841);
+        b_g = k_sub_i64(b_g, 1, k_file82, 843);
     }
     L1:;
     if ((uint8_t)((k_i64)((k_i64)(b_g)) <= (k_i64)(a_g))) goto L9;
-    if (!((uint8_t)((k_i64)((k_i64)(k_sub_i64((k_i64)(b_g), a_g, k_file82, 846))) > (k_i64)(19)))) goto L8;
+    if (!((uint8_t)((k_i64)((k_i64)(k_sub_i64((k_i64)(b_g), a_g, k_file82, 848))) > (k_i64)(19)))) goto L8;
     L9:;
     {
         uint8_t t10;
@@ -135359,12 +135359,12 @@ K_SHARD_FN uint8_t sh_parse_c_uint_g_5633(void *raw_g_data, int64_t raw_g_len, k
     int64_t t15 = raw_g.len;
     int64_t t16 = a_g;
     int64_t t17 = b_g;
-    if (t16 < 0 || t17 > t15) k_abort(K_E_SLICE, k_file82, 847);
+    if (t16 < 0 || t17 > t15) k_abort(K_E_SLICE, k_file82, 849);
     t18.data = t14 + t16; t18.len = t17 - t16;
     uint8_t t19 = sh_parse_u64_dec_g_4150(t18.data, t18.len, &t13);
     *k_r1 = t13;
     return t19;
-    K_UNREACHABLE(k_file82, 835);
+    K_UNREACHABLE(k_file82, 837);
     uint8_t t20 = {0};
     return t20;
 }
@@ -161033,7 +161033,7 @@ K_SHARD_FN uint8_t sh_build_help_text_g_5828(k_rhdr *__restrict out_g_hdr, k_sta
         if (!(t216)) goto L213;
     }
     {
-        int64_t t217 = 682;
+        int64_t t217 = 818;
         k_memcpy(out_g.stk->top, ((uint8_t *)k_str6651), (size_t)((t217) * 1));
         uint64_t t218 = (uint64_t)((t217) * 1);
         if (K_UNLIKELY(t218 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t218);
@@ -161058,7 +161058,7 @@ K_SHARD_FN uint8_t sh_build_help_text_g_5828(k_rhdr *__restrict out_g_hdr, k_sta
         int64_t t224 = ext_help_kv_g.len;
         int64_t t225 = ext_a_g;
         int64_t t226 = ext_b_g;
-        if (t225 < 0 || t226 < t225 || t226 > t224) k_abort(K_E_SLICE, k_file82, 522);
+        if (t225 < 0 || t226 < t225 || t226 > t224) k_abort(K_E_SLICE, k_file82, 524);
         t227.data = t223 + t225; t227.len = t226 - t225;
         t228 = t227;
         int64_t t229 = t228.len;
@@ -173497,7 +173497,7 @@ K_SHARD_FN uint8_t sh_build_help_text_g_5880(k_rhdr *out_g_hdr, k_stack *out_g_s
         if (!(t216)) goto L213;
     }
     {
-        int64_t t217 = 682;
+        int64_t t217 = 818;
         k_memcpy(out_g.stk->top, ((uint8_t *)k_str6651), (size_t)((t217) * 1));
         uint64_t t218 = (uint64_t)((t217) * 1);
         if (K_UNLIKELY(t218 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t218);
@@ -173522,7 +173522,7 @@ K_SHARD_FN uint8_t sh_build_help_text_g_5880(k_rhdr *out_g_hdr, k_stack *out_g_s
         int64_t t224 = ext_help_kv_g.len;
         int64_t t225 = ext_a_g;
         int64_t t226 = ext_b_g;
-        if (t225 < 0 || t226 < t225 || t226 > t224) k_abort(K_E_SLICE, k_file82, 522);
+        if (t225 < 0 || t226 < t225 || t226 > t224) k_abort(K_E_SLICE, k_file82, 524);
         t227.data = t223 + t225; t227.len = t226 - t225;
         t228 = t227;
         int64_t t229 = t228.len;
@@ -174943,7 +174943,7 @@ K_SHARD_FN uint8_t sh_build_help_text_g_5884(k_rhdr *__restrict out_g_hdr, k_sta
         if (!(t216)) goto L213;
     }
     {
-        int64_t t217 = 682;
+        int64_t t217 = 818;
         k_memcpy(out_g.stk->top, ((uint8_t *)k_str6651), (size_t)((t217) * 1));
         uint64_t t218 = (uint64_t)((t217) * 1);
         if (K_UNLIKELY(t218 >= K_STACK_GAP)) k_stack_check_large(out_g.stk->top, t218);
@@ -174968,7 +174968,7 @@ K_SHARD_FN uint8_t sh_build_help_text_g_5884(k_rhdr *__restrict out_g_hdr, k_sta
         int64_t t224 = ext_help_kv_g.len;
         int64_t t225 = ext_a_g;
         int64_t t226 = ext_b_g;
-        if (t225 < 0 || t226 < t225 || t226 > t224) k_abort(K_E_SLICE, k_file82, 522);
+        if (t225 < 0 || t226 < t225 || t226 > t224) k_abort(K_E_SLICE, k_file82, 524);
         t227.data = t223 + t225; t227.len = t226 - t225;
         t228 = t227;
         int64_t t229 = t228.len;

@@ -211,6 +211,9 @@ def check_dap_protocol(exe, cc, base):
                 "linesStartAt1": True,
                 "columnsStartAt1": True,
             })
+            if not r_init["success"] and "requires lldb-dap with readMemory support" in r_init.get("message", ""):
+                print(f"skip live DAP session: {r_init['message']}")
+                return False
             assert r_init["success"], f"initialize failed: {r_init}"
             assert r_init["body"].get("supportsExceptionInfoRequest") is True
 

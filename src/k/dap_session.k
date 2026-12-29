@@ -358,6 +358,13 @@ fn dap_handle_client_request(raw: const u8[:]) -> i64 {
         var rdec: u8[>..]         = [];
         let resp, _ = json::parse(resp_raw[..], rdoc, rdec);
         let rbody = json::member(resp, "body");
+        // K values are decoded from memory. Older adapters may exit on an
+        // unsupported readMemory request, leaving a half-working session.
+        if dap_j_member_bool(resp, "success", false) && !dap_j_member_bool(rbody, "supportsReadMemoryRequest", false) {
+            dap_send_client_response(req_seq, cmd, false, "", false,
+                "K debugging requires lldb-dap with readMemory support. Select a compatible adapter with --lldb-dap or K_LLDB_DAP (tested with LLDB 20.1.2).");
+            return 0;
+        }
         var body: u8[>..] = [];
         body.push('{');
         var bw = dap_j_write_obj_members_except(body, rbody,

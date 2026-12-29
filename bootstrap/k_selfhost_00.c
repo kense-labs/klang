@@ -197649,7 +197649,7 @@ K_SHARD_FN void k_init_globals(void) {
     K_GL->g_lex_errs_g.base = (&K_GL->k_gstk_g_lex_errs_g)->top;
     K_GL->g_lex_errs_g.len = 0;
     K_GL->g_lex_errs_g.len = 0;
-    t1.data = ((uint8_t *)k_str8000); t1.len = 25;
+    t1.data = ((uint8_t *)k_str8002); t1.len = 25;
     K_GL->SH_MULTIMARK_g = t1;
     K_GL->g_tc_vs_probed_g = 0;
     k_stack_init((&K_GL->k_gstk_g_tc_vs_dir_g));
@@ -197670,7 +197670,7 @@ K_SHARD_FN void k_init_globals(void) {
     t2.used_g = 0;
     t2.length_g = 0;
     K_GL->sh_sha256_ctx_g = t2;
-    t5.data = ((uint8_t *)k_str8001); t5.len = 200;
+    t5.data = ((uint8_t *)k_str8003); t5.len = 200;
     K_GL->json_DIGIT_PAIRS_g4 = t5;
     K_GL->json_MAX_I64_g4 = 9223372036854775807LL;
     K_GL->g_cur_fileidx_g = 0;
@@ -200831,13 +200831,13 @@ K_SHARD_FN void k_init_globals(void) {
     K_GL->g_opt_wrap_map_g.base = (&K_GL->k_gstk_g_opt_wrap_map_g)->top;
     K_GL->g_opt_wrap_map_g.len = 0;
     K_GL->g_opt_wrap_map_g.len = 0;
-    t59.data = ((uint8_t *)k_str8002); t59.len = 11;
+    t59.data = ((uint8_t *)k_str8004); t59.len = 11;
     K_GL->CG_FLUSHMARK_g = t59;
-    t60.data = ((uint8_t *)k_str8003); t60.len = 12;
+    t60.data = ((uint8_t *)k_str8005); t60.len = 12;
     K_GL->CG_RELOADMARK_g = t60;
-    t61.data = ((uint8_t *)k_str8004); t61.len = 10;
+    t61.data = ((uint8_t *)k_str8006); t61.len = 10;
     K_GL->CG_LOOPMARK_g = t61;
-    t62.data = ((uint8_t *)k_str8005); t62.len = 7;
+    t62.data = ((uint8_t *)k_str8007); t62.len = 7;
     K_GL->CG_TOPMARK_g = t62;
     t63.data = ((uint8_t *)k_str121); t63.len = 1;
     K_GL->CG_BLOCKREGION_g = t63;
@@ -201851,9 +201851,9 @@ K_SHARD_FN void k_init_globals(void) {
     K_GL->g_lw_fixes_g.base = (&K_GL->k_gstk_g_lw_fixes_g)->top;
     K_GL->g_lw_fixes_g.len = 0;
     K_GL->g_lw_fixes_g.len = 0;
-    t66.data = ((uint8_t *)k_str8006); t66.len = 215;
+    t66.data = ((uint8_t *)k_str8008); t66.len = 215;
     K_GL->SH_CLI_VERBS_NUL_g = t66;
-    t67.data = ((uint8_t *)k_str8007); t67.len = 215;
+    t67.data = ((uint8_t *)k_str8009); t67.len = 215;
     K_GL->SH_CLI_VERBS_NL_g = t67;
     k_stack_init((&K_GL->k_gstk_g_mcp_warm_path_g));
     K_GL->g_mcp_warm_path_g.base = (&K_GL->k_gstk_g_mcp_warm_path_g)->top;

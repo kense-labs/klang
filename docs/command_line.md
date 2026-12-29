@@ -740,6 +740,12 @@ map to show K function names, scoped K locals and globals, decoded K values
 references), K watch/hover paths, clean stepping past `<k-generated>`, and
 automatic exception pauses on failed K runtime checks.
 
+`--probe` checks the executable path only. During initialization the adapter
+must advertise `supportsReadMemoryRequest` so K can display variables. On
+Linux ARM64, LLDB 20.1.2 passed the live tests and 18.1.3 lacked this capability.
+Select a compatible adapter with `K_LLDB_DAP` or the VS Code launch setting
+`lldbDapPath`.
+
 | Option | What it does |
 |---|---|
 | `--probe` | Print the located `lldb-dap` path and exit (status 1 if not found). |

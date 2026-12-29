@@ -114,6 +114,12 @@ while True:
         send({"type": "response", "request_seq": rseq, "success": False, "command": cmd, "message": message})
 
     if cmd == "initialize":
+        if MODE == "reject_init":
+            fail("backend rejected initialize")
+            continue
+        if MODE in ("no_read_memory", "disabled_read_memory"):
+            ok({} if MODE == "no_read_memory" else {"supportsReadMemoryRequest": False})
+            continue
         ok({"supportsMemoryReferences": True, "supportsReadMemoryRequest": True})
         send({"type": "event", "event": "initialized"})
     elif cmd == "launch":
@@ -703,6 +709,20 @@ def run_mock_dap_suite(exe: Path):
             assert not resp["success"] and "exited during initialize" in resp.get("message", "")
         finally:
             c_crash.close()
+
+        # Discovery can succeed even when a session cannot decode K values.
+        for mode in ("no_read_memory", "disabled_read_memory", "reject_init"):
+            client = DapClient([str(exe), "dap", "--lldb-dap", str(mock_bin)],
+                               env=dict(os.environ, K_MOCK_DAP_MODE=mode))
+            try:
+                resp = client.request("initialize", {"adapterID": "klang"})
+                assert not resp["success"], resp
+                if mode == "reject_init":
+                    assert resp["message"] == "backend rejected initialize", resp
+                else:
+                    assert "readMemory" in resp["message"] and "K_LLDB_DAP" in resp["message"], resp
+            finally:
+                client.close()
 
         # 4. Full rich mock session
         dmap_path, mem_path = build_synthetic_fixture(root)

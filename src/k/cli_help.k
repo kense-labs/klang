@@ -507,9 +507,11 @@ fn sh_build_help_text(out: u8[>..]&, topic: const u8[:],
             lldb-dap underneath. Launching a .k source file builds it with --debug and uses
             the generated .debug.json layout map to show K frames, K locals and globals,
             decoded K values, clean stepping, and runtime check failure stops.
+            The adapter must advertise readMemory support during initialization.
 
             Options:
-              --probe               Print the path to lldb-dap and exit (1 if not found).
+              --probe               Find lldb-dap only, without checking its capabilities.
+                                    Print its path and exit (1 if not found).
               --lldb-dap path       Path to lldb-dap (or K_LLDB_DAP).
               --stdlib dir          The standard library's directory (or K_STDLIB).
               --cc name|path        The C compiler used when building .k files on launch.
