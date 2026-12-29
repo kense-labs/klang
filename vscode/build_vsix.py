@@ -77,6 +77,11 @@ def main():
         return 1
 
     check_vsix()
+    # Keep the upstream contribution in sync with the packaged grammar.
+    grammar = Path("syntaxes/klang.tmLanguage.json")
+    linguist = HERE.parent / "contrib/github/linguist/grammar-repo" / grammar
+    if linguist.parent.is_dir():
+        shutil.copyfile(HERE / grammar, linguist)
     print(f"Built {HERE / 'klang-language.vsix'}")
     return 0
 

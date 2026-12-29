@@ -87,6 +87,10 @@ jobs:
         if: runner.os == 'Linux'
         run: python3 test/check_bootstrap.py build
 
+      - name: Verify the GitHub Linguist grammar and K samples
+        if: runner.os == 'Linux'
+        run: python3 contrib/github/linguist/verify_linguist.py build/k
+
       # The samples and the standard library are kept as k format
       # writes them. On Linux only: a Windows checkout may have \r\n line
       # breaks, which the formatter would report in every file.
